@@ -34,6 +34,7 @@ class Evidence:
     printed_page: int | None
     text: str
     document_id: str = ""
+    figures: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)

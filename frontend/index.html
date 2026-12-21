@@ -4,51 +4,94 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Verity RAG</title>
+  <link rel="icon" type="image/png" href="/static/logo.png">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <h1>Verity RAG</h1>
-    <p>Answers from your own PDFs, with the page to check them against.</p>
-    <span id="health" role="status"></span>
-  </header>
-
-  <main>
+  <div class="app">
     <aside aria-label="Documents">
-      <h2>Documents</h2>
+      <div class="brand">
+        <img src="/static/logo.png" alt="" width="42" height="42">
+        <div>
+          <h1>Verity RAG</h1>
+          <p>Hybrid Document RAG</p>
+        </div>
+      </div>
+      <p id="health" role="status">Connecting…</p>
+
       <label id="drop" for="file">
-        <strong>Add a PDF</strong>
-        <span>Choose a file or drop it here</span>
+        <svg class="icon folder" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v7M8.5 13.5h7"/></svg>
+        <span><strong>Add PDF document</strong><small>Drop file or click to browse</small></span>
       </label>
       <input id="file" type="file" accept="application/pdf" class="hidden-input">
       <p id="upload-message" role="status"></p>
+
+      <h2 id="documents-heading">Documents</h2>
       <ul id="documents"></ul>
-      <p class="hint">Ticked documents are searched. With none ticked, all of them are.</p>
+
+      <dl class="system">
+        <dt>Storage:</dt><dd id="storage">–</dd>
+        <dt>Database:</dt><dd id="database">–</dd>
+        <dt>Engine:</dt><dd id="engine">–</dd>
+      </dl>
     </aside>
 
-    <section id="chat" aria-label="Questions and answers">
-      <div id="messages" aria-live="polite">
-        <p id="welcome">Ask about a figure, a table or a passage. Check the cited page before relying on a number.</p>
-      </div>
-      <form id="ask">
-        <label for="question" class="sr-only">Your question</label>
-        <input id="question" maxlength="500" autocomplete="off" required
-               placeholder="What was consolidated revenue in fiscal 2026?">
-        <button type="submit">Ask</button>
-      </form>
-    </section>
+    <div class="workspace">
+      <header>
+        <div class="title-line">
+          <span class="muted">Workspace</span>
+          <strong id="workspace-title">All documents</strong>
+          <span id="active-count" class="pill">0 documents active</span>
+        </div>
+        <div class="method-line">
+          <span class="muted">Search method:</span>
+          <span class="tag">Dense + BM25 Hybrid</span>
+          <span class="tag">Statement-aware ranking</span>
+        </div>
+      </header>
 
-    <section id="viewer" aria-label="Cited page" hidden>
-      <div class="viewer-head">
-        <h2 id="viewer-title"></h2>
-        <button id="viewer-close" type="button">Close</button>
-      </div>
-      <p><a id="viewer-full" target="_blank" rel="noopener">Open full size</a></p>
-      <p id="viewer-message" role="status"></p>
-      <img id="viewer-image" alt="">
-    </section>
-  </main>
+      <main>
+        <section id="chat" aria-label="Questions and answers">
+          <div id="messages" aria-live="polite">
+            <p id="welcome">Ask about a figure, a table or a passage. Check the cited page before relying on a number.</p>
+          </div>
+          <form id="ask">
+            <label for="question" class="sr-only">Your question</label>
+            <input id="question" maxlength="500" autocomplete="off" required
+                   placeholder="Ask a question about figures, tables, or sections in selected documents…">
+            <button id="attach" type="button" class="bare" aria-label="Add a PDF">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg>
+            </button>
+            <button type="submit" class="send" aria-label="Ask">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l17 8-17 8 3-8zM7 12h8"/></svg>
+            </button>
+          </form>
+        </section>
 
+        <section id="viewer" aria-label="Cited page">
+          <div class="viewer-head">
+            <div>
+              <h2>PDF evidence viewer</h2>
+              <p id="viewer-title">No page open</p>
+            </div>
+            <div class="tools">
+              <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+              <span id="zoom-level">100%</span>
+              <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+              <button id="highlight" type="button" class="toggle" aria-pressed="true">Highlighted evidence</button>
+              <a id="viewer-full" target="_blank" rel="noopener" hidden>Open full size</a>
+              <button id="viewer-close" type="button" aria-label="Close">×</button>
+            </div>
+          </div>
+          <div class="viewer-body">
+            <p id="viewer-message" role="status">Click a page reference in an answer to see it here.</p>
+            <img id="viewer-image" alt="" hidden>
+          </div>
+          <p id="viewer-source" class="viewer-foot"></p>
+        </section>
+      </main>
+    </div>
+  </div>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

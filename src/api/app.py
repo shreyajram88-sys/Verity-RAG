@@ -15,12 +15,14 @@ import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlparse
 
 import httpx
 import pymupdf
-from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
+from fastapi import FastAPI, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -55,8 +57,29 @@ def _event(name: str, data) -> str:
     return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+@lru_cache(maxsize=64)
+def _inside(path: str, modified: int) -> tuple[int, str | None]:
+    with pymupdf.open(path) as document:
+        return document.page_count, (document.metadata.get("title") or "").strip()[:200] or None
+
+
+def _file_facts(path: str) -> dict:
+    try:
+        status = os.stat(path)
+        pages, title = _inside(path, status.st_mtime_ns)
+        return {"size_bytes": status.st_size, "pages": pages, "title": title}
+    except Exception:  # the original is gone or unreadable: the listing still works
+        return {"size_bytes": None, "pages": None, "title": None}
+
+
+def _device() -> str:
+    import torch
+
+    return "GPU + CPU" if torch.cuda.is_available() else "CPU"
+
+
 def _public(job) -> dict:
-    return {"document_id": job.document_id, "name": job.name, "status": job.status,
+    return {**_file_facts(job.path), "document_id": job.document_id, "name": job.name, "status": job.status,
             "pages_done": job.done, "pages_total": job.total, "error": job.error,
             "warning": job.warning}
 
@@ -196,13 +219,19 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
 
     @app.get("/health")
     async def health(request: Request):
+        version = None
         try:
             async with httpx.AsyncClient(timeout=2) as client:
-                model = (await client.get(settings.ollama_url + "/api/tags")).is_success
-        except httpx.HTTPError:
+                reply = await client.get(settings.ollama_url + "/api/version")
+                model = reply.is_success
+                version = reply.json().get("version") if model else None
+        except (httpx.HTTPError, ValueError):
             model = False
         worker = request.app.state.worker
         return {"status": "ok" if model else "degraded", "model_server": model,
+                "model_version": version, "model": settings.llm_model,
+                "storage": str(settings.data_dir), "device": _device(),
+                "vector_store": f"Qdrant ({settings.qdrant_mode})",
                 "worker_running": worker is not None and worker.poll() is None,
                 "documents_ready": sum(j.status == "ready" for j in store.all()),
                 "queued": store.waiting()}
@@ -244,14 +273,21 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
             shutil.rmtree(extracted)  # the document's text and figure images
 
     @app.get("/documents/{document_id}/pages/{number}.png")
-    def page_image(document_id: str, number: int):
+    def page_image(document_id: str, number: int,
+                   mark: Annotated[list[Annotated[str, Field(max_length=40)]],
+                                   Query(max_length=6)] = []):
         job = known(document_id)
         if not Path(job.path).is_file():
             raise HTTPException(404, "the original file is not available")
         with pymupdf.open(job.path) as source:
             if not 1 <= number <= source.page_count:
                 raise HTTPException(404, "no such page")
-            image = source[number - 1].get_pixmap(dpi=110).tobytes("png")
+            page = source[number - 1]
+            for term in mark:  # highlighted on a throwaway copy; the file is not changed
+                for found in page.search_for(term) if term.strip() else []:
+                    page.draw_rect(found + (-2, -1, 2, 1), color=(0.15, 0.55, 0.72),
+                                   fill=(0.3, 0.75, 0.9), fill_opacity=0.35, width=0.8)
+            image = page.get_pixmap(dpi=130).tobytes("png")
         return Response(image, media_type="image/png")
 
     @app.post("/chat")
@@ -272,7 +308,7 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                     yield _event("sentence", {"text": sentence.text, "labels": sentence.labels})
                 yield _event("sources", [
                     {"label": c.label, "page": c.page, "printed_page": c.printed_page,
-                     "document_id": c.document_id}
+                     "document_id": c.document_id, "figures": c.figures}
                     for c in result.citations])
                 yield _event("done", {})
             except ModelUnavailable as error:

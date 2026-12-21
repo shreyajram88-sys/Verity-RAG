@@ -155,7 +155,7 @@ def test_chat_streams_each_verified_sentence_then_sources(client):
     names = [name for name, _ in events(response)]
     assert names == ["sentence", "sentence", "sources", "done"]
     assert events(response)[2][1] == [
-        {"label": "E1", "page": 3, "printed_page": 33, "document_id": ""}]
+        {"label": "E1", "page": 3, "printed_page": 33, "document_id": "", "figures": []}]
 
 
 def test_chat_reports_abstention_and_model_failure(client):

@@ -7,7 +7,7 @@ import pytest
 from src.agent.facts import statement_facts
 from src.api.app import create_app
 from src.config import PROJECT_ROOT, Settings
-from tests.test_api import FakeAnswerer, events
+from tests.test_api import FakeAnswerer, events, pdf_bytes
 
 FRONTEND = PROJECT_ROOT / "frontend"
 
@@ -54,3 +54,43 @@ def test_statement_figures_keep_their_document():
             "number": "12117", "unit": "crore", "basis": "consolidated", "page": 285,
             "printed_page": 316, "reliable": 1, "section": "", "document_id": "abc"}
     assert statement_facts("What was goodwill?", [cell])[0].document_id == "abc"
+
+
+def test_the_logo_is_served_and_shown(client):
+    assert client.get("/static/logo.png").content.startswith(b"\x89PNG")
+    assert "/static/logo.png" in client.get("/").text
+
+
+def test_health_describes_the_engine_for_the_sidebar(client):
+    health = client.get("/health").json()
+    for key in ("model_version", "storage", "vector_store", "device"):
+        assert key in health
+
+
+def test_documents_report_their_pages_and_size(client):
+    client.post("/documents", files={"file": ("a.pdf", pdf_bytes(pages=3), "application/pdf")})
+    [listed] = client.get("/documents").json()
+    assert listed["pages"] == 3 and listed["size_bytes"] > 0
+
+
+def test_figures_can_be_highlighted_on_the_page_image(client):
+    content = pdf_bytes(text="Revenue 1,78,650")
+    document = client.post("/documents", files={"file": ("a.pdf", content, "application/pdf")})
+    url = f"/documents/{document.json()['document_id']}/pages/1.png"
+    plain, marked = client.get(url), client.get(url, params={"mark": "1,78,650"})
+    assert marked.status_code == 200 and marked.content != plain.content
+    assert client.get(url, params={"mark": "not on the page"}).content == plain.content
+    assert client.get(url, params={"mark": "x" * 200}).status_code == 422
+
+
+def test_statement_figures_are_listed_for_the_evidence_table():
+    cells = [{"row": "Revenue from operations", "column": f"Year ended March 31, {year}",
+              "value": value, "number": value.replace(",", ""), "unit": "crore",
+              "basis": "consolidated", "page": 287, "printed_page": 318, "reliable": 1,
+              "section": "", "document_id": "abc"}
+             for year, value in (("2026", "1,78,650"), ("2025", "1,62,990"))]
+    [fact] = statement_facts("How did revenue change?", cells)
+    assert fact.figures == (
+        ("Revenue from operations, fiscal 2026", "₹ 1,78,650 crore"),
+        ("Revenue from operations, fiscal 2025", "₹ 1,62,990 crore"),
+        ("Change", "+₹ 15,660 crore (9.61%)"))

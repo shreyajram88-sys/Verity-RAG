@@ -48,7 +48,7 @@ class Answerer:
         if not facts:  # search missed the table: accept one only if every label word was asked
             everything = getattr(self.index, "all_cells", lambda documents=None: [])(documents)
             facts = table_facts(question, everything, full_match=True)
-        return ([Evidence(f"F{n}", f.page, f.printed_page, f.text, f.document_id) for n, f in enumerate(facts, 1)]
+        return ([Evidence(f"F{n}", f.page, f.printed_page, f.text, f.document_id, f.figures) for n, f in enumerate(facts, 1)]
                 + [Evidence(f"E{n}", h.page, h.printed_page, h.text, h.document_id)
                    for n, h in enumerate(hits, 1)])
 

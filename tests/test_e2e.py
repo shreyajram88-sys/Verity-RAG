@@ -143,12 +143,17 @@ def test_upload_ask_open_the_cited_page_and_delete(page, site):
     expect(answer).to_contain_text("Revenue was 5 crore")
     # Text from documents and the model is shown, never run.
     expect(answer).to_contain_text(HOSTILE)
-    assert answer.locator("img").count() == 0 and page.evaluate("window.pwned") is None
+    assert answer.locator(".sentence img").count() == 0 and page.evaluate("window.pwned") is None
 
-    page.get_by_role("button", name="E1 · page 31").click()
-    expect(page.locator("#viewer-title")).to_have_text("Page 31 (PDF page 1)")
+    page.get_by_role("button", name="p. 31").click()
+    expect(page.locator("#viewer-title")).to_have_text("Page 31 · PDF page 1 of 1")
     expect_page_image(page)
-    assert page.get_by_role("link", name="Open full size").get_attribute("href").endswith("1.png")
+    assert "/pages/1.png" in page.get_by_role("link", name="Open full size").get_attribute("href")
+    page.get_by_role("button", name="Zoom in").click()
+    expect(page.locator("#zoom-level")).to_have_text("125%")
+    highlight = page.get_by_role("button", name="Highlighted evidence")
+    highlight.click()
+    expect(highlight).to_have_attribute("aria-pressed", "false")
     page.get_by_role("button", name="Close").click()
     expect(page.locator("#viewer")).to_be_hidden()
 
@@ -241,7 +246,7 @@ def test_the_real_system_end_to_end(page, tmp_path):
 
         ask(page, "What was Acme's revenue in fiscal 2026?")
         expect(page.locator(".answer")).to_contain_text("4,321", timeout=180000)
-        page.locator(".chip").first.click()
+        page.locator(".ref").first.click()
         expect_page_image(page)
 
         row(page, "acme.pdf").get_by_role("button").click()

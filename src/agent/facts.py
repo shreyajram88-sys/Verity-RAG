@@ -29,6 +29,7 @@ class Fact:
     printed_page: int | None
     text: str
     document_id: str = ""
+    figures: tuple[tuple[str, str], ...] = ()  # (label, value) rows for display
 
 
 def _words(text: str) -> str:
@@ -59,6 +60,22 @@ def _group(value: Decimal) -> str:
         head = re.sub(r"\B(?=(\d\d)+$)", ",", head)
         whole = f"{head},{tail}"
     return sign + whole + (f".{fraction}" if fraction else "")
+
+
+def _figures(label: str, years: dict[str, dict]) -> tuple[tuple[str, str], ...]:
+    unit = next(iter(years.values()))["unit"] or ""
+    money = "₹ " if unit == "crore" else ""
+    rows = [(f"{label}, fiscal {y}", f"{money}{years[y]['value']} {unit}".rstrip())
+            for y in sorted(years, reverse=True)]
+    if len(years) == 2:
+        old, new = (Decimal(years[y]["number"]) for y in sorted(years))
+        sign = "+" if new >= old else "-"
+        size = f"{money}{_group(abs(new - old))} {'points' if unit == '%' else unit}".rstrip()
+        if old > 0 and new > 0 and unit != "%":
+            percent = (abs(new - old) / old * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            size += f" ({percent}%)"
+        rows.append(("Change", sign + size))
+    return tuple(rows)
 
 
 def statement_facts(question: str, cells: list[dict]) -> list[Fact]:
@@ -109,7 +126,8 @@ def _facts_for(question: str, cells: list[dict], basis: str) -> list[Fact]:
                 percent = (change / old * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 text += f" ({abs(percent)}%)"
             text += "."
-        facts.append(Fact(first["page"], first["printed_page"], text, first.get("document_id", "")))
+        facts.append(Fact(first["page"], first["printed_page"], text, first.get("document_id", ""),
+                          _figures(first["row"], years)))
     return facts
 
 
@@ -186,5 +204,6 @@ def table_facts(question: str, cells: list[dict], limit: int = 3,
                     and any(years[y]["number"] != other_years[y]["number"] for y in shared)):
                 text += " Another table in the report gives a different figure for this: state both."
                 break
-        facts.append(Fact(first["page"], first["printed_page"], text, first.get("document_id", "")))
+        facts.append(Fact(first["page"], first["printed_page"], text, first.get("document_id", ""),
+                          _figures(label.strip(), years)))
     return facts

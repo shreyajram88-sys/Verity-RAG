@@ -255,3 +255,9 @@ The plan's end-to-end test in Edge is **not written**: it needs the Playwright p
 ## Phase 6 browser tests (21 December 2026): added; this completes Phase 6
 
 `tests/test_e2e.py` with Playwright 1.64.1 driving the installed Edge. Six workflow tests with stand-in models (upload, cited answer, page image, delete, abstention with a ticked document, non-PDF, drag-and-drop, focus kept during status checks, narrow layout) and one full test with the real server, worker and models (`VERITY_E2E=1`). All 7 passed twice; no Code Integrity blocks. This replaces the "not written" note above.
+
+## Frontend redesign (21 December 2026)
+
+The page follows the user's mockup, with their logo (`frontend/logo.png`): sidebar, workspace header, chat with page-reference buttons, financial evidence table and a page viewer with zoom and highlighted figures. 213 tests pass, including the Edge tests with real models.
+
+Where the mockup claimed things the app does not do, real values are shown: "Statement-aware ranking" instead of "Cross-Encoder Reranked"; "Hybrid Document RAG" instead of "Multimodal"; "Citations and figures found in the source" instead of "100% Grounded". The accounting-standard row and filter button were left out.
