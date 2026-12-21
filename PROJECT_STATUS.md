@@ -243,3 +243,11 @@ Verified live (41-page slice of the report): upload returned in 0.02 s; a questi
 Exit criteria (upload under 2 s, killed worker resumes, chat works during ingestion): met.
 
 Not covered: load testing and structured logs (Phase 7). A question waits while a parsed document is being indexed (about 16 s for the full report).
+
+## Phase 6 — web page (21 December 2026): built; checked by hand, no automated browser test
+
+`frontend/` (index.html, app.js, style.css), served by the API at `/`. No build step and nothing loaded from other sites. Text from documents and the model is never parsed as HTML; a Content-Security-Policy allows only this server's files.
+
+Checked in the app's browser pane: the report listed as ready; a cited answer; the cited page image opening beside it; uploading a 3-page PDF to ready; declining an unanswerable question using only the ticked document; a non-PDF refused with a message; two-click delete. Narrow and wide layouts. Drag-and-drop was not exercised.
+
+The plan's end-to-end test in Edge is **not written**: it needs the Playwright package, which was not installed.

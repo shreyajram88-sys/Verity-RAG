@@ -1,0 +1,69 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1b2430; --muted: #5d6b7c;
+  --line: #dde2e9; --accent: #12588f; --accent-text: #ffffff; --soft: #eaf2f9; --bad: #a3332b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11151b; --panel: #1a2029; --text: #e6eaf0; --muted: #9aa7b6;
+    --line: #2c3542; --accent: #6db3e8; --accent-text: #0d1620; --soft: #213041; --bad: #ff8d82;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+  font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding: 12px 20px;
+  border-bottom: 1px solid var(--line); background: var(--panel); }
+h1 { font-size: 19px; margin: 0; }
+h2 { font-size: 13px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+header p { margin: 0; color: var(--muted); }
+#health { margin-left: auto; font-size: 13px; color: var(--muted); }
+#health.bad { color: var(--bad); }
+main { flex: 1; min-height: 0; display: flex; }
+aside { width: 290px; flex: none; overflow: auto; padding: 16px; border-right: 1px solid var(--line);
+  background: var(--panel); }
+#drop { display: flex; flex-direction: column; align-items: center; padding: 16px; text-align: center;
+  border: 1.5px dashed var(--line); border-radius: 10px; cursor: pointer; }
+#drop span { font-size: 13px; color: var(--muted); }
+#drop.over, #drop:hover, .hidden-input:focus-visible + p { border-color: var(--accent); background: var(--soft); }
+.hidden-input, .sr-only { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+#upload-message:empty { display: none; }
+#upload-message.bad, .error { color: var(--bad); }
+ul { list-style: none; padding: 0; margin: 14px 0; }
+li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+li label { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
+li .status { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--muted); }
+progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.hint { font-size: 12.5px; color: var(--muted); }
+#chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#messages { flex: 1; overflow: auto; padding: 20px; }
+#messages > * { max-width: 760px; margin: 0 auto 16px; }
+#welcome { color: var(--muted); }
+.question { padding: 10px 14px; border-radius: 10px; background: var(--soft); }
+.answer { padding: 4px 2px; }
+.answer p { margin: 0 0 6px; }
+.note { font-weight: 600; }
+.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 13px; }
+button { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px;
+  background: var(--panel); color: var(--text); cursor: pointer; }
+button:disabled { opacity: .5; cursor: progress; }
+.chip { font-size: 13px; padding: 2px 10px; border-radius: 999px; border-color: var(--accent); color: var(--accent); }
+.link { border: 0; background: none; padding: 0; color: var(--bad); font-size: 13px; }
+#ask { display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--panel); }
+#ask input { flex: 1; min-width: 0; font: inherit; padding: 9px 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+#ask button { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+#viewer { width: 42%; max-width: 640px; overflow: auto; padding: 16px; border-left: 1px solid var(--line);
+  background: var(--panel); }
+.viewer-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.viewer-head h2 { margin: 0; }
+#viewer-full { color: var(--accent); font-size: 13px; }
+#viewer-image { width: 100%; height: auto; margin-top: 12px; background: #fff; border: 1px solid var(--line); }
+@media (max-width: 800px) {
+  html, body { height: auto; min-height: 100%; }  /* one scrollbar: the page's */
+  main { flex-direction: column; }
+  aside, #viewer { width: 100%; max-width: none; border: 0; border-bottom: 1px solid var(--line); flex: none; }
+  #chat { flex: none; min-height: 60vh; }
+}

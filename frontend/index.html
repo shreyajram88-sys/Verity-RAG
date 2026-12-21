@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verity RAG</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Verity RAG</h1>
+    <p>Answers from your own PDFs, with the page to check them against.</p>
+    <span id="health" role="status"></span>
+  </header>
+
+  <main>
+    <aside aria-label="Documents">
+      <h2>Documents</h2>
+      <label id="drop" for="file">
+        <strong>Add a PDF</strong>
+        <span>Choose a file or drop it here</span>
+      </label>
+      <input id="file" type="file" accept="application/pdf" class="hidden-input">
+      <p id="upload-message" role="status"></p>
+      <ul id="documents"></ul>
+      <p class="hint">Ticked documents are searched. With none ticked, all of them are.</p>
+    </aside>
+
+    <section id="chat" aria-label="Questions and answers">
+      <div id="messages" aria-live="polite">
+        <p id="welcome">Ask about a figure, a table or a passage. Check the cited page before relying on a number.</p>
+      </div>
+      <form id="ask">
+        <label for="question" class="sr-only">Your question</label>
+        <input id="question" maxlength="500" autocomplete="off" required
+               placeholder="What was consolidated revenue in fiscal 2026?">
+        <button type="submit">Ask</button>
+      </form>
+    </section>
+
+    <section id="viewer" aria-label="Cited page" hidden>
+      <div class="viewer-head">
+        <h2 id="viewer-title"></h2>
+        <button id="viewer-close" type="button">Close</button>
+      </div>
+      <p><a id="viewer-full" target="_blank" rel="noopener">Open full size</a></p>
+      <p id="viewer-message" role="status"></p>
+      <img id="viewer-image" alt="">
+    </section>
+  </main>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

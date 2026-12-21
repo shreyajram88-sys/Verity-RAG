@@ -28,6 +28,7 @@ class Fact:
     page: int
     printed_page: int | None
     text: str
+    document_id: str = ""
 
 
 def _words(text: str) -> str:
@@ -78,7 +79,7 @@ def _both_bases(question: str, cells: list[dict]) -> list[Fact]:
             gap = Decimal(first[2].replace(",", "")) - Decimal(second[2].replace(",", ""))
             facts.append(Fact(left.page, left.printed_page,
                               f"Consolidated minus standalone, fiscal {first[1]}: "
-                              f"difference of {_group(gap)}."))
+                              f"difference of {_group(gap)}.", left.document_id))
     return facts
 
 
@@ -108,7 +109,7 @@ def _facts_for(question: str, cells: list[dict], basis: str) -> list[Fact]:
                 percent = (change / old * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 text += f" ({abs(percent)}%)"
             text += "."
-        facts.append(Fact(first["page"], first["printed_page"], text))
+        facts.append(Fact(first["page"], first["printed_page"], text, first.get("document_id", "")))
     return facts
 
 
@@ -185,5 +186,5 @@ def table_facts(question: str, cells: list[dict], limit: int = 3,
                     and any(years[y]["number"] != other_years[y]["number"] for y in shared)):
                 text += " Another table in the report gives a different figure for this: state both."
                 break
-        facts.append(Fact(first["page"], first["printed_page"], text))
+        facts.append(Fact(first["page"], first["printed_page"], text, first.get("document_id", "")))
     return facts

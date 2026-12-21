@@ -21,7 +21,8 @@ from urllib.parse import urlparse
 import httpx
 import pymupdf
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -32,6 +33,10 @@ from src.config import LOCAL_HOSTS, PROJECT_ROOT, Settings, get_settings
 log = logging.getLogger("verity.api")
 CHAT_TIMEOUT = 240
 _CHUNK = 1024 * 1024
+FRONTEND = PROJECT_ROOT / "frontend"
+# The page loads only its own files.
+_POLICY = ("default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
+           "object-src 'none'")
 
 
 class Question(BaseModel):
@@ -171,7 +176,17 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         origin = request.headers.get("origin")
         if origin and urlparse(origin).hostname not in LOCAL_HOSTS:
             return JSONResponse({"detail": "cross-site requests are not allowed"}, 403)
-        return await call_next(request)
+        response = await call_next(request)
+        if not request.url.path.startswith(("/docs", "/openapi")):  # Swagger loads from a CDN
+            response.headers["Content-Security-Policy"] = _POLICY
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
+
+    @app.get("/", include_in_schema=False)
+    async def page():
+        return FileResponse(FRONTEND / "index.html")
 
     def known(document_id: str):
         job = store.get(document_id)
@@ -256,7 +271,8 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                 for sentence in result.sentences:
                     yield _event("sentence", {"text": sentence.text, "labels": sentence.labels})
                 yield _event("sources", [
-                    {"label": c.label, "page": c.page, "printed_page": c.printed_page}
+                    {"label": c.label, "page": c.page, "printed_page": c.printed_page,
+                     "document_id": c.document_id}
                     for c in result.citations])
                 yield _event("done", {})
             except ModelUnavailable as error:

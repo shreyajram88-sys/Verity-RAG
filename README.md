@@ -2,7 +2,7 @@
 
 A local, zero-cost question-answering application for financial and technical PDFs, with page citations.
 
-**Current stage: Phase 2 (ingestion) built; tables scored 80% on the latest random sample, below the 90% target** (see `PROJECT_STATUS.md`). Search, cited answering and the API (Phases 3 to 5) are built. The user interface is not built yet. The plan is in [docs/REVISED_PLAN.md](docs/REVISED_PLAN.md); it supersedes the older files in `docs/`.
+**Current stage: Phase 2 (ingestion) built; tables scored 80% on the latest random sample, below the 90% target** (see `PROJECT_STATUS.md`). Search, cited answering and the API (Phases 3 to 5) are built. The web page (Phase 6) is built. The plan is in [docs/REVISED_PLAN.md](docs/REVISED_PLAN.md); it supersedes the older files in `docs/`.
 
 ## Rules
 
@@ -70,7 +70,7 @@ Ollama must be running. The API listens on this machine only, and starts the ing
 .\.venv\Scripts\python.exe -m src.api
 ```
 
-Then open http://127.0.0.1:8000/docs to try the endpoints: `GET /health`, `POST /documents`, `GET /documents`, `DELETE /documents/{id}`, `GET /documents/{id}/pages/{n}.png` and `POST /chat` (server-sent events).
+Then open http://127.0.0.1:8000 to upload PDFs and ask questions. Endpoints (listed at `/docs`): `GET /health`, `POST /documents`, `GET /documents`, `DELETE /documents/{id}`, `GET /documents/{id}/pages/{n}.png` and `POST /chat` (server-sent events).
 
 ## Configuration
 

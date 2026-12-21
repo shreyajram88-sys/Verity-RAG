@@ -48,12 +48,12 @@ class Answerer:
         if not facts:  # search missed the table: accept one only if every label word was asked
             everything = getattr(self.index, "all_cells", lambda documents=None: [])(documents)
             facts = table_facts(question, everything, full_match=True)
-        return ([Evidence(f"F{n}", f.page, f.printed_page, f.text) for n, f in enumerate(facts, 1)]
-                + [Evidence(f"E{n}", h.page, h.printed_page, h.text)
+        return ([Evidence(f"F{n}", f.page, f.printed_page, f.text, f.document_id) for n, f in enumerate(facts, 1)]
+                + [Evidence(f"E{n}", h.page, h.printed_page, h.text, h.document_id)
                    for n, h in enumerate(hits, 1)])
 
     def _decline(self, question: str, evidence: list[Evidence], reason: str) -> Answer:
-        closest = list({item.page: item for item in evidence}.values())[:3]
+        closest = list({(item.document_id, item.page): item for item in evidence}.values())[:3]
         return Answer(question, [], closest, abstained=True, reason=reason)
 
     def answer(self, question: str, documents: list[str] | None = None) -> Answer:

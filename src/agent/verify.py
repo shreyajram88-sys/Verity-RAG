@@ -33,6 +33,7 @@ class Evidence:
     page: int
     printed_page: int | None
     text: str
+    document_id: str = ""
 
 
 @dataclass(frozen=True)
