@@ -8,8 +8,10 @@ removed, so a search never sees half a document.
 
 import hashlib
 import json
+import re
 import sqlite3
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,7 +19,8 @@ from qdrant_client import QdrantClient, models
 
 from src.retriever.statements import is_statement, line_item, wanted_bases
 
-_INDEX_VERSION = b"3"  # change when the stored payload changes, to force a re-index
+_INDEX_VERSION = b"5"
+_COMPANY = re.compile(r"\b((?:[A-Z][A-Za-z&]+ ){0,3}[A-Z][A-Za-z&]+ Limited)\b")  # change when the stored payload changes, to force a re-index
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -28,6 +31,8 @@ CREATE TABLE IF NOT EXISTS cells (
     basis TEXT, section TEXT, row TEXT, "column" TEXT, value TEXT, number TEXT, unit TEXT,
     reliable INTEGER, verified INTEGER);
 CREATE INDEX IF NOT EXISTS cells_by_page ON cells (document_id, page);
+CREATE TABLE IF NOT EXISTS subjects (document_id TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS statement_pages (document_id TEXT NOT NULL, page INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS line_items (document_id TEXT NOT NULL, item TEXT NOT NULL);
 """
 _CELL_FIELDS = ("document_id", "page", "printed_page", "table_id", "basis", "section", "row",
@@ -112,17 +117,21 @@ class Index:
         cells = _read(Path(folder) / "cells.jsonl")
         pages = {c["page"] for c in chunks if is_statement(c)}
         items = {item for c in cells if c["page"] in pages and (item := line_item(c["row"]))}
-        self._activate(document_id, version, name, len(chunks), cells, items)
+        self._activate(document_id, version, name, len(chunks), cells, items, pages)
+        self._remember_subject(document_id, texts)
         self._remove_points(document_id, keep=version)
         return Added(document_id, version, len(chunks), skipped=False)
 
     def _activate(self, document_id: str, version: str, name: str, count: int,
-                  cells: list[dict], line_items: set[str]) -> None:
+                  cells: list[dict], line_items: set[str], statements: set[int]) -> None:
         columns = ", ".join(f'"{f}"' for f in _CELL_FIELDS)
         marks = ", ".join("?" * len(_CELL_FIELDS))
         with self.db:  # one transaction
             self.db.execute("DELETE FROM cells WHERE document_id = ?", (document_id,))
             self.db.execute("DELETE FROM line_items WHERE document_id = ?", (document_id,))
+            self.db.execute("DELETE FROM statement_pages WHERE document_id = ?", (document_id,))
+            self.db.executemany("INSERT INTO statement_pages VALUES (?, ?)",
+                                [(document_id, page) for page in sorted(statements)])
             self.db.executemany("INSERT INTO line_items VALUES (?, ?)",
                                 [(document_id, item) for item in sorted(line_items)])
             self.db.execute("INSERT OR REPLACE INTO documents VALUES (?, ?, ?, ?)",
@@ -140,6 +149,8 @@ class Index:
         with self.db:
             self.db.execute("DELETE FROM cells WHERE document_id = ?", (document_id,))
             self.db.execute("DELETE FROM documents WHERE document_id = ?", (document_id,))
+            self.db.execute("DELETE FROM subjects WHERE document_id = ?", (document_id,))
+            self.db.execute("DELETE FROM statement_pages WHERE document_id = ?", (document_id,))
             self.db.execute("DELETE FROM line_items WHERE document_id = ?", (document_id,))
         self._remove_points(document_id, keep=None)
 
@@ -151,6 +162,30 @@ class Index:
         rows = self.db.execute(query, values)
         names = [column[0] for column in rows.description]
         return [dict(zip(names, row)) for row in rows]
+
+    def statement_cells(self, documents: list[str] | None = None) -> list[dict]:
+        """Table figures on the primary statements, the only ones used for calculation."""
+        rows = self.db.execute(
+            "SELECT c.* FROM cells c JOIN statement_pages s "
+            "ON c.document_id = s.document_id AND c.page = s.page ORDER BY c.page, c.rowid")
+        names = [column[0] for column in rows.description]
+        return [dict(zip(names, row)) for row in rows
+                if documents is None or row[0] in documents]
+
+    def _remember_subject(self, document_id: str, texts: list[str]) -> None:
+        """The reporting company: the "... Limited" the document names most."""
+        names = Counter(name.removeprefix("The ") for text in texts
+                        for name in _COMPANY.findall(text))
+        with self.db:
+            self.db.execute("DELETE FROM subjects WHERE document_id = ?", (document_id,))
+            if names:
+                self.db.execute("INSERT INTO subjects VALUES (?, ?)",
+                                (document_id, names.most_common(1)[0][0]))
+
+    def subject(self, documents: list[str] | None = None) -> str | None:
+        rows = self.db.execute("SELECT document_id, name FROM subjects")
+        names = sorted({n for d, n in rows if documents is None or d in documents})
+        return " and ".join(names) or None
 
     def bases(self, question: str, documents: list[str] | None = None) -> list[str]:
         """Which primary statements (if any) should get extra weight for this question."""

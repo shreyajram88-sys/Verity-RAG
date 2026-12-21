@@ -174,3 +174,10 @@ def test_naming_a_statement_line_item_counts_as_a_figure_question(index, tmp_pat
     assert index.bases("How much property, plant and equipment was there?") == ["consolidated"]
     assert index.bases("standalone property plant and equipment") == ["standalone"]
     assert index.bases("What is the attendance record?") == []
+
+
+def test_the_reporting_company_is_the_most_named_one(index, tmp_path):
+    folder = processed(tmp_path / "a", "doc1", [
+        "Acme Widgets Limited grew. Acme Widgets Limited paid.", "Beta Limited is a supplier."])
+    index.add(folder, "r.pdf")
+    assert index.subject() == "Acme Widgets Limited"

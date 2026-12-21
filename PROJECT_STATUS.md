@@ -187,3 +187,26 @@ Hybrid search, labelled page:
 - Unseen misses, not tuned against: software packages cost (page 287), sports properties partnership (page 88).
 - Tried and not adopted: fusing the reranker with hybrid (mixed, +0.7 s), page-level score pooling (worse on the original set).
 - Question sets were written by Claude, who knew the report; they are unused for tuning, not independent.
+
+## Phase 4 — answers and verification (21 December 2026): built; exit criteria met
+
+Code: `src/agent/` (facts, llm, verify, answer). Model: `qwen3.5:4b`, median 1.7-1.8 s per question.
+
+Per sentence: citations must exist; figures must appear in a cited source; years must appear in the evidence; a stated change must point the right way and its size must be given (by the statements or the source), not worked out by the model. Refusals, and answers whose figures were all rejected, become "not found" with the closest pages. Lookups and differences use primary-statement cells only, computed in Python.
+
+| | Original 69 (tuning) | Unseen 34 (22 answerable + 12 unanswerable) |
+|---|---|---|
+| Unanswerable declined | 12/13 (92%) | 12/12 (100%) |
+| Answerable answered | 51/56 | 19/22 |
+| Figure questions right | 79% | 14/16 (other 2 declined) |
+| Text answers, read by hand | correct | 5/5 correct |
+| Citation on the labelled page (precision / recall) | 0.70 / 0.76 | 0.74 / 0.74 |
+
+- Exit criteria: no unknown citation IDs (enforced and tested); abstention recall >= 80%: met.
+- A real-model test plants instructions in a source; the model does not follow them. One case, not a proof against prompt injection.
+
+Known limits:
+- The checks do not prove meaning. Wrong answers that passed on the original set: water consumption taken from the water-stressed-areas table (q024), and a Japanese subsidiary's revenue given as revenue from Japan (q068).
+- Comparisons outside the three statements are often incomplete or declined: the model is not allowed to subtract (q048, q049, q051, q052, q055).
+- Segment revenue and client counts were declined although the report has them (q020, q022).
+- Sentences are checked after the whole draft is generated; streaming belongs to Phase 5.
