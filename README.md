@@ -2,7 +2,7 @@
 
 A local, zero-cost question-answering application for financial and technical PDFs, with page citations.
 
-**Current stage: Phase 2 (ingestion) built; table accuracy target only partly met** (see `PROJECT_STATUS.md`). Retrieval, answering, API and UI are not built yet. The plan is in [docs/REVISED_PLAN.md](docs/REVISED_PLAN.md); it supersedes the older files in `docs/`.
+**Current stage: Phase 2 (ingestion) built; tables scored 80% on the latest random sample, below the 90% target** (see `PROJECT_STATUS.md`). Retrieval, answering, API and UI are not built yet. The plan is in [docs/REVISED_PLAN.md](docs/REVISED_PLAN.md); it supersedes the older files in `docs/`.
 
 ## Rules
 
