@@ -1,10 +1,12 @@
 """Compare search modes on the golden set, scored on pages.
 
-Run:  .\\.venv\\Scripts\\python.exe -m scripts.eval_retrieval
+Run:  .\\.venv\\Scripts\\python.exe -m scripts.eval_retrieval [question_file]
+`question_file` is a name in evaluation/, golden_set.jsonl by default.
 """
 
 import json
 import statistics
+import sys
 import time
 from datetime import datetime
 from decimal import Decimal
@@ -40,7 +42,7 @@ def fact_pages(item: dict, pages: list[set]) -> list[set[int]]:
 
 
 def main() -> None:
-    golden = PROJECT_ROOT / "evaluation" / "golden_set.jsonl"
+    golden = PROJECT_ROOT / "evaluation" / (sys.argv[1] if sys.argv[1:] else "golden_set.jsonl")
     items = [json.loads(line) for line in golden.read_text(encoding="utf-8").splitlines()]
     items = [item for item in items if item["answerable"]]
     report_pdf = get_settings().sample_documents_dir / "infosys_annual_report.pdf"
@@ -78,7 +80,7 @@ def main() -> None:
         print(f"{mode:7} {summary}")
 
     index.close()
-    out = get_settings().evaluation_results_dir / "retrieval.json"
+    out = get_settings().evaluation_results_dir / f"retrieval_{golden.stem}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=1), encoding="utf-8")
 

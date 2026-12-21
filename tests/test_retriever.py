@@ -130,3 +130,34 @@ def test_empty_index_returns_nothing(index):
 ])
 def test_text_is_normalised_for_keyword_search(raw, expected):
     assert normalise(raw) == expected
+
+
+STATEMENT = "Consolidated Statement of Profit and Loss\nTotal | 5"
+
+
+def statement_corpus(folder):
+    """Chatty pages that repeat the query word, and two terse statements that do not."""
+    texts = ["revenue revenue revenue grew"] * 6 + [STATEMENT, STATEMENT.replace("Consolidated", "Standalone")]
+    processed(folder, "doc1", texts)
+    chunks = [json.loads(x) for x in (folder / "chunks.jsonl").read_text().splitlines()]
+    for chunk, basis in zip(chunks[-2:], ("consolidated", "standalone")):
+        chunk.update(type="table", basis=basis)
+    for number, chunk in enumerate(chunks, 1):
+        chunk["chunk_id"] = f"doc1-p{number:04}-000"
+    (folder / "chunks.jsonl").write_text("".join(json.dumps(c) + "\n" for c in chunks))
+    return folder
+
+
+@pytest.mark.parametrize("question, page", [
+    ("what was revenue", 7),
+    ("what was standalone revenue", 8),
+])
+def test_figure_questions_surface_the_primary_statement(index, tmp_path, question, page):
+    index.add(statement_corpus(tmp_path / "a"), "r.pdf")
+    assert page in [h.page for h in index.search(question, mode="hybrid", limit=3)]
+
+
+def test_other_questions_get_no_statement_preference(index, tmp_path):
+    index.add(statement_corpus(tmp_path / "a"), "r.pdf")
+    found = [h.page for h in index.search("who grew", mode="hybrid", limit=3)]
+    assert not {7, 8} & set(found)

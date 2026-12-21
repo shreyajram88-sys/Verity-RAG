@@ -152,3 +152,20 @@ Ingestion output is now `602f04ec2abfacbf-v8` (table chunks carry the page title
 - Before titles: hybrid 0.768, reranked 0.830.
 - `bge-reranker-base` ranks worse than hybrid here. Hybrid is the default; the reranker stays available for Phase 4's evidence check.
 - Tests cover deduplication, replacement without orphans, deletion, and a crash before activation.
+
+## Phase 3 search improvement (21 December 2026)
+
+Figure questions now also rank the primary statements (balance sheet, profit and loss, cash flows) separately: consolidated unless the question says standalone. Code: `src/retriever/statements.py`.
+
+Hybrid search, labelled page:
+
+| Question set | Recall@5 before → after | Recall@10 before → after | MRR before → after |
+|---|---|---|---|
+| Original 56 (used for tuning) | 0.696 → 0.946 | 0.839 → 0.982 | 0.464 → 0.756 |
+| Held-back 24 (`evaluation/holdout_set.jsonl`) | 0.500 → 0.792 | 0.667 → 0.875 | 0.272 → 0.524 |
+
+- Recall@10 >= 0.90: met on the tuning set, **not met on the held-back set** (21 of 24).
+- Held-back misses, not tuned against: property, plant and equipment (page 285), standalone R&D spend (72), signing date of standalone statements (208).
+- The held-back questions were written by Claude, who had already seen the report and earlier misses; they are unused for tuning, not independent.
+- The rule relies on these statement titles; other report styles are untested.
+- The reranker still ranks worse than hybrid (held-back Recall@10 0.750).

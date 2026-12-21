@@ -15,6 +15,10 @@ from pathlib import Path
 
 from qdrant_client import QdrantClient, models
 
+from src.retriever.statements import is_statement, wanted_bases
+
+_INDEX_VERSION = b"2"  # change when the stored payload changes, to force a re-index
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
     document_id TEXT PRIMARY KEY, version TEXT NOT NULL, name TEXT NOT NULL,
@@ -89,7 +93,7 @@ class Index:
         if not chunks:
             raise ValueError("there is nothing to index")
         document_id = chunks[0]["document_id"]
-        version = hashlib.sha256(source).hexdigest()[:12]
+        version = hashlib.sha256(_INDEX_VERSION + source).hexdigest()[:12]
         if self._live().get(document_id) == version:
             return Added(document_id, version, len(chunks), skipped=True)
 
@@ -98,7 +102,7 @@ class Index:
         dense, sparse = self.encoder.dense(texts), self.encoder.sparse(texts)
         points = [models.PointStruct(
             id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{c['chunk_id']}@{version}")),
-            payload={**c, "version": version},
+            payload={**c, "version": version, "statement": is_statement(c)},
             vector={"dense": d, "bm25": models.SparseVector(indices=s[0], values=s[1])},
         ) for c, d, s in zip(chunks, dense, sparse)]
         for start in range(0, len(points), 128):
@@ -167,11 +171,20 @@ class Index:
                 using="dense" if mode == "dense" else "bm25",
                 query_filter=only_live, limit=wanted)
         else:
+            vectors = ((dense(), "dense"), (sparse(), "bm25"))
+            prefetch = [models.Prefetch(query=vector, using=using, filter=only_live,
+                                        limit=max(wanted, candidates))
+                        for vector, using in vectors]
+            bases = wanted_bases(query)
+            if bases:  # primary statements compete in their own two rankings as well
+                statements = models.Filter(must=[
+                    only_live,
+                    models.FieldCondition(key="statement", match=models.MatchValue(value=True)),
+                    models.FieldCondition(key="basis", match=models.MatchAny(any=bases))])
+                prefetch += [models.Prefetch(query=vector, using=using, filter=statements,
+                                             limit=10) for vector, using in vectors]
             result = self.client.query_points(
-                self.collection,
-                prefetch=[models.Prefetch(query=vector, using=using, filter=only_live,
-                                          limit=max(wanted, candidates))
-                          for vector, using in ((dense(), "dense"), (sparse(), "bm25"))],
+                self.collection, prefetch=prefetch,
                 query=models.FusionQuery(fusion=models.Fusion.RRF), limit=wanted)
 
         fields = ("chunk_id", "document_id", "page", "printed_page", "type", "basis",
