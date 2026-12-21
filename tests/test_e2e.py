@@ -148,7 +148,8 @@ def test_upload_ask_open_the_cited_page_and_delete(page, site):
     page.get_by_role("button", name="p. 31").click()
     expect(page.locator("#viewer-title")).to_have_text("Page 31 · PDF page 1 of 1")
     expect_page_image(page)
-    assert "/pages/1.png" in page.get_by_role("link", name="Open full size").get_attribute("href")
+    link = page.get_by_role("link", name="Open PDF at this page").get_attribute("href")
+    assert link.endswith("/file#page=1")
     page.get_by_role("button", name="Zoom in").click()
     expect(page.locator("#zoom-level")).to_have_text("125%")
     highlight = page.get_by_role("button", name="Highlighted evidence")
@@ -172,10 +173,39 @@ def test_abstaining_and_searching_only_the_ticked_document(page, site):
     row(page, "second.pdf").get_by_role("checkbox").check()
     ask(page, "something unknown")
 
-    expect(page.locator(".answer")).to_contain_text("Not answered")
-    expect(page.locator(".answer")).to_contain_text("Closest pages:")
+    expect(page.locator(".answer")).to_contain_text("I couldn't answer that")
+    expect(page.locator(".answer")).to_contain_text("These pages may help:")
     [(_, documents)] = site.answerer.asked
     assert len(documents) == 1
+
+
+def test_history_keeps_the_answer_after_the_pdf_is_deleted(page, site):
+    page.goto(site.url)
+    add(page, "report.pdf", pdf_bytes())
+    expect(row(page, "report.pdf")).to_contain_text("Ready", timeout=15000)
+    ask(page, "What was revenue?")
+    past = page.locator("#history li").filter(has_text="What was revenue?")
+    expect(past).to_contain_text("report.pdf")
+
+    row(page, "report.pdf").get_by_role("button").click()
+    row(page, "report.pdf").get_by_role("button").click()
+    expect(past).to_contain_text("report.pdf (deleted)")
+    page.reload()
+
+    past.get_by_role("button").first.click()
+    expect(page.locator(".question")).to_contain_text("What was revenue?")
+    expect(page.locator(".question time")).to_contain_text("20")  # the date it was asked
+    expect(page.locator(".answer")).to_contain_text("Revenue was 5 crore")
+    expect(page.locator("#context")).to_contain_text("no longer available")
+
+    ask(page, "And the year before?")
+    expect(page.locator(".answer").last).to_contain_text("I'm sorry, report.pdf is no longer available")
+    assert len(site.answerer.asked) == 1  # the model was not asked
+
+    page.get_by_role("button", name="New chat").click()
+    expect(page.locator("#context")).to_be_hidden()
+    past.get_by_role("button", name="Remove from history").click()
+    expect(page.locator("#history li")).to_have_count(0)
 
 
 def test_a_file_that_is_not_a_pdf_is_explained(page, site):

@@ -275,3 +275,25 @@ def test_year_end_months_are_not_sub_periods():
     assert check_sentences(said, "How much did assets rise between March 2025 and March 2026?",
                            sources)
     assert not check_sentences(said, "How much did assets rise in April 2026?", sources)
+
+
+LEASES = [{**cell("Lease liabilities", f"As at March 31, {year}", value, page=286), "section": section}
+          for section, values in (("Liabilities > Non-current liabilities", ("6,016", "5,772")),
+                                  ("Current liabilities", ("3,160", "2,455")))
+          for year, value in zip(("2026", "2025"), values)]
+
+
+@pytest.mark.parametrize("question, wanted, unwanted", [
+    ("What were non-current lease liabilities?", "6,016", "3,160"),
+    ("What were current lease liabilities?", "3,160", "6,016"),
+])
+def test_rows_with_the_same_name_are_told_apart_by_their_section(question, wanted, unwanted):
+    text = " ".join(f.text for f in statement_facts(question, LEASES))
+    assert wanted in text and unwanted not in text
+
+
+def test_both_rows_are_given_when_the_question_does_not_say_which():
+    facts = statement_facts("What were lease liabilities?", LEASES)
+    assert len(facts) == 2
+    assert "Non-current" in facts[0].text and "6,016" in facts[0].text
+    assert "3,160" in facts[1].text and "6,016" not in facts[1].text

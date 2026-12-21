@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.agent.llm import ModelUnavailable
+from src.api.history import History
 from src.api.jobs import JobStore
 from src.config import LOCAL_HOSTS, PROJECT_ROOT, Settings, get_settings
 
@@ -44,6 +46,7 @@ _POLICY = ("default-src 'self'; base-uri 'none'; form-action 'self'; frame-ances
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     document_ids: list[str] | None = Field(default=None, max_length=20)
+    history_id: int | None = None  # set when following up an earlier question
 
     @field_validator("question")
     @classmethod
@@ -67,13 +70,16 @@ def _file_facts(path: str) -> dict:
     try:
         status = os.stat(path)
         pages, title = _inside(path, status.st_mtime_ns)
+        if title and re.search(r"(?:\b\w\b ){3}", title):  # letter-spaced junk
+            title = None
         return {"size_bytes": status.st_size, "pages": pages, "title": title}
     except Exception:  # the original is gone or unreadable: the listing still works
         return {"size_bytes": None, "pages": None, "title": None}
 
 
+@lru_cache(maxsize=1)
 def _device() -> str:
-    import torch
+    import torch  # slow the first time, so callers run this off the event loop
 
     return "GPU + CPU" if torch.cuda.is_available() else "CPU"
 
@@ -169,6 +175,37 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
     if answerer_factory is None:
         from src.agent.answer import open_answerer as answerer_factory
     store = JobStore(settings.data_dir / "jobs.db")
+    history = History(settings.data_dir / "history.db")
+
+    def available(document_id: str) -> bool:
+        job = store.get(document_id)
+        return job is not None and job.status == "ready"
+
+    def with_availability(entry: dict) -> dict:
+        for document in entry["documents"]:
+            document["available"] = available(document["document_id"])
+        return entry
+
+    def remember(question: Question, result, sources: list[dict]) -> int:
+        cited = [c.document_id for c in result.citations if c.document_id]
+        ids = list(dict.fromkeys(cited or question.document_ids
+                                 or [j.document_id for j in store.all() if j.status == "ready"]))
+        documents = [{"document_id": i, "name": job.name} for i in ids if (job := store.get(i))]
+        return history.add(question.question, documents, {
+            "sentences": [{"text": s.text, "labels": list(s.labels)} for s in result.sentences],
+            "sources": sources, "abstained": result.abstained, "message": result.reason})
+
+    def gone(question: Question) -> str | None:
+        """An apology naming the PDFs a question needs that are no longer here."""
+        missing = [i for i in question.document_ids or [] if not available(i)]
+        if not missing:
+            return None
+        entry = history.get(question.history_id) if question.history_id else None
+        names = [d["name"] for d in (entry or {}).get("documents", [])
+                 if d["document_id"] in missing]
+        which = ", ".join(names) or "that PDF"
+        return (f"I'm sorry, {which} is no longer available. "
+                "Please add it again to get your answers.")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -200,7 +237,9 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         if origin and urlparse(origin).hostname not in LOCAL_HOSTS:
             return JSONResponse({"detail": "cross-site requests are not allowed"}, 403)
         response = await call_next(request)
-        if not request.url.path.startswith(("/docs", "/openapi")):  # Swagger loads from a CDN
+        # Swagger loads from a CDN, and the browser's PDF viewer needs its own rules.
+        if not request.url.path.startswith(("/docs", "/openapi")) and not \
+                request.url.path.endswith("/file"):
             response.headers["Content-Security-Policy"] = _POLICY
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
@@ -230,7 +269,7 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         worker = request.app.state.worker
         return {"status": "ok" if model else "degraded", "model_server": model,
                 "model_version": version, "model": settings.llm_model,
-                "storage": str(settings.data_dir), "device": _device(),
+                "storage": str(settings.data_dir), "device": await asyncio.to_thread(_device),
                 "vector_store": f"Qdrant ({settings.qdrant_mode})",
                 "worker_running": worker is not None and worker.poll() is None,
                 "documents_ready": sum(j.status == "ready" for j in store.all()),
@@ -290,6 +329,33 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
             image = page.get_pixmap(dpi=130).tobytes("png")
         return Response(image, media_type="image/png")
 
+    @app.get("/history")
+    async def past_questions():
+        return [with_availability(entry) for entry in history.all()]
+
+    @app.get("/history/{entry_id}")
+    async def past_answer(entry_id: int):
+        entry = history.get(entry_id)
+        if entry is None:
+            raise HTTPException(404, "no such question")
+        return with_availability(entry)
+
+    @app.delete("/history/{entry_id}", status_code=204)
+    async def forget_one(entry_id: int):
+        history.delete(entry_id)
+
+    @app.delete("/history", status_code=204)
+    async def forget_all():
+        history.delete()
+
+    @app.get("/documents/{document_id}/file")
+    def original(document_id: str):
+        job = known(document_id)
+        if not Path(job.path).is_file():
+            raise HTTPException(404, "the original file is not available")
+        return FileResponse(job.path, media_type="application/pdf", filename=job.name,
+                            content_disposition_type="inline")
+
     @app.post("/chat")
     async def chat(body: Question, request: Request):
         state = request.app.state
@@ -299,6 +365,10 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
 
         async def stream():
             try:
+                if apology := gone(body):
+                    yield _event("unavailable", {"message": apology})
+                    yield _event("done", {})
+                    return
                 result = await asyncio.wait_for(state.engine.run(
                     lambda a: a.answer(body.question, body.document_ids)), CHAT_TIMEOUT)
                 # Sentences are sent only after each has been checked.
@@ -306,10 +376,11 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                     yield _event("abstain", {"message": result.reason})
                 for sentence in result.sentences:
                     yield _event("sentence", {"text": sentence.text, "labels": sentence.labels})
-                yield _event("sources", [
-                    {"label": c.label, "page": c.page, "printed_page": c.printed_page,
-                     "document_id": c.document_id, "figures": c.figures}
-                    for c in result.citations])
+                sources = [{"label": c.label, "page": c.page, "printed_page": c.printed_page,
+                            "document_id": c.document_id, "figures": c.figures}
+                           for c in result.citations]
+                yield _event("sources", sources)
+                yield _event("saved", {"id": remember(body, result, sources)})
                 yield _event("done", {})
             except ModelUnavailable as error:
                 yield _event("error", {"message": str(error)})

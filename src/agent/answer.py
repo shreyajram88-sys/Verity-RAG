@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from src.agent.facts import statement_facts, table_facts
+from src.agent.scope import choose_documents
 from src.agent.verify import Evidence, Sentence, check_sentences, claimed_figures
 
 NOT_FOUND = "NOT_IN_DOCUMENT"
@@ -38,6 +39,7 @@ class Answerer:
         self.index, self.model = index, model
 
     def gather(self, question: str, documents: list[str] | None = None) -> list[Evidence]:
+        documents = choose_documents(question, self.index, documents)
         statements = self.index.statement_cells(documents)
         facts = statement_facts(question, statements)
         hits = self.index.search(question, mode="hybrid", limit=EVIDENCE_CHUNKS,
@@ -45,8 +47,12 @@ class Answerer:
         if not facts:  # other tables: only those on the pages search picked
             facts = table_facts(question, self.index.page_cells(
                 [(h.document_id, h.page) for h in hits]))
+        if documents is None:  # accounts only from documents the search actually returned
+            found = {h.document_id for h in hits}
+            facts = [f for f in facts if not f.document_id or f.document_id in found]
         if not facts:  # search missed the table: accept one only if every label word was asked
-            everything = getattr(self.index, "all_cells", lambda documents=None: [])(documents)
+            everything = getattr(self.index, "all_cells", lambda documents=None: [])(
+                documents or sorted({h.document_id for h in hits}))
             facts = table_facts(question, everything, full_match=True)
         return ([Evidence(f"F{n}", f.page, f.printed_page, f.text, f.document_id, f.figures) for n, f in enumerate(facts, 1)]
                 + [Evidence(f"E{n}", h.page, h.printed_page, h.text, h.document_id)
@@ -60,8 +66,18 @@ class Answerer:
         evidence = self.gather(question, documents)
         if not evidence:
             return self._decline(question, evidence, "nothing relevant was found")
-        sources = "\n\n".join(f"<source label=\"{e.label}\">\n{e.text}\n</source>" for e in evidence)
-        subject = getattr(self.index, "subject", lambda documents=None: None)(documents)
+        names = {d["document_id"]: d["name"]
+                 for d in getattr(self.index, "documents", lambda: [])()}
+        used_documents = sorted({e.document_id for e in evidence})
+        several = len(used_documents) > 1
+
+        def tag(item: Evidence) -> str:
+            origin = f' document="{names.get(item.document_id, "")}"' if several else ""
+            return f'<source label="{item.label}"{origin}>\n{item.text}\n</source>'
+
+        sources = "\n\n".join(tag(e) for e in evidence)
+        subject = getattr(self.index, "subject", lambda documents=None: None)(
+            None if several else [d for d in used_documents if d] or documents)
         system = SYSTEM if not subject else (
             f"{SYSTEM}\n- The report is about {subject} and its group. A question about any other "
             f"company is not answered by it: reply {NOT_FOUND}.")

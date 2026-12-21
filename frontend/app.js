@@ -4,10 +4,11 @@
 
 const byId = (id) => document.getElementById(id);
 const selected = new Set();
-const files = new Map();  // document id -> {name, pages, status}
+const files = new Map();  // document id -> {name, title, pages, status}
 let timer;
-let shown = "";  // what the list was last built from
+let shown = "";  // what the document list was last built from
 let confirming = null;  // the document whose delete button was clicked once
+let context = null;  // the earlier question being followed up: {id, documents}
 
 function element(tag, options = {}, ...children) {
   const node = document.createElement(tag);
@@ -24,6 +25,9 @@ async function detail(response) {
     return `the server answered ${response.status}`;
   }
 }
+
+const dateTime = (iso) => new Date(iso).toLocaleString([],
+  { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 
 // ---- documents ----
 
@@ -73,7 +77,9 @@ function documentRow(doc) {
     const response = await fetch(`/documents/${doc.document_id}`, { method: "DELETE" });
     if (!response.ok) say(await detail(response), true);
     selected.delete(doc.document_id);
-    refresh();
+    await refresh();
+    loadHistory();
+    showContext();
   });
 
   const row = element("li", { className: selected.has(doc.document_id) ? "selected" : "" },
@@ -101,7 +107,9 @@ async function refresh() {
   try {
     const documents = await (await fetch("/documents")).json();
     files.clear();
-    for (const d of documents) files.set(d.document_id, { name: d.name, title: d.title, pages: d.pages, status: d.status });
+    for (const d of documents) {
+      files.set(d.document_id, { name: d.name, title: d.title, pages: d.pages, status: d.status });
+    }
     // Rebuild only on change: replacing the rows would drop keyboard focus and clicks.
     const state = JSON.stringify([documents, confirming]);
     if (state !== shown) {
@@ -109,9 +117,11 @@ async function refresh() {
       byId("documents").replaceChildren(...documents.map(documentRow));
       byId("documents-heading").textContent = `Documents (${documents.length})`;
       updateWorkspace();
+      showContext();
     }
     if (documents.some((d) => ACTIVE.includes(d.status))) delay = 1500;
-    showHealth(await (await fetch("/health")).json());
+    // Not awaited: a slow status check must not delay the next list refresh.
+    fetch("/health").then((r) => r.json()).then(showHealth, () => showHealth(null));
   } catch {
     showHealth(null);
   }
@@ -146,7 +156,8 @@ async function upload(file) {
   try {
     const response = await fetch("/documents", { method: "POST", body });
     if (!response.ok) say(`Not added: ${await detail(response)}`, true);
-    else say(response.status === 200 ? "That file has already been added." : "Added. Processing has started.");
+    else say(response.status === 200 ? "That file has already been added."
+      : "Thank you! Your PDF is being processed.");
   } catch {
     say("Not added: the server cannot be reached.", true);
   }
@@ -170,25 +181,29 @@ let current = null;  // {source, terms} being viewed
 let zoom = 100;
 
 const pageNumber = (source) => source.printed_page ?? source.page;
+const isAvailable = (id) => files.get(id)?.status === "ready";
+const GONE = "This PDF is no longer available. Please add it again to view the page.";
 
 function renderPage() {
   const image = byId("viewer-image");
   const { source, terms } = current;
+  const base = `/documents/${encodeURIComponent(source.document_id)}`;
   const marks = byId("highlight").getAttribute("aria-pressed") === "true" ? terms : [];
   const query = new URLSearchParams(marks.map((term) => ["mark", term])).toString();
-  const url = `/documents/${encodeURIComponent(source.document_id)}/pages/${Number(source.page)}.png`
-    + (query ? `?${query}` : "");
+  const url = `${base}/pages/${Number(source.page)}.png` + (query ? `?${query}` : "");
   byId("viewer-message").hidden = false;
   byId("viewer-message").textContent = "Loading…";
   image.hidden = false;
   image.onload = () => { byId("viewer-message").hidden = true; };
   image.onerror = () => {
     image.hidden = true;
-    byId("viewer-message").textContent = "This page image is not available.";
+    byId("viewer-full").hidden = true;
+    byId("viewer-message").textContent = isAvailable(source.document_id)
+      ? "This page image is not available." : GONE;
   };
   image.alt = `Page ${pageNumber(source)} of the cited document`;
   image.src = url;
-  byId("viewer-full").href = url;
+  byId("viewer-full").href = `${base}/file#page=${Number(source.page)}`;
   byId("viewer-full").hidden = false;
 }
 
@@ -233,7 +248,7 @@ function termsFor(source, sentences) {
 
 function reference(source, sentences) {
   const button = element("button", { type: "button", className: "ref",
-    textContent: `p. ${pageNumber(source)}` });
+    textContent: `p. ${pageNumber(source)}`, title: files.get(source.document_id)?.name ?? "" });
   button.addEventListener("click", () => showPage(source, termsFor(source, sentences)));
   return button;
 }
@@ -274,6 +289,55 @@ function evidenceTable(sources, sentences) {
     element("h3", { textContent: "Retrieved financial evidence" }), element("table", {}, body));
 }
 
+function personIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "icon avatar");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0");
+  svg.append(path);
+  return svg;
+}
+
+// A question bubble and an empty answer card, added to the conversation.
+function exchange(question, when, heading) {
+  byId("welcome")?.remove();
+  const title = element("span", { textContent: heading });
+  const body = element("div", { className: "answer-body" });
+  const answer = element("article", { className: "answer" },
+    element("div", { className: "answer-title" },
+      element("img", { src: "/static/logo.png", alt: "" }), title),
+    body);
+  byId("messages").append(element("div", { className: "question-row" },
+    element("div", { className: "question" }, question, element("time", { textContent: when })),
+    personIcon()), answer);
+  return { answer, title, body };
+}
+
+// The finished answer, whether it has just arrived or comes from history.
+function render({ title, body }, result) {
+  const sources = new Map(result.sources.map((s) => [s.label, s]));
+  body.replaceChildren();
+  if (result.abstained) {
+    title.textContent = "Sorry, I couldn't find that";
+    body.append(element("p", { className: "note",
+      textContent: `I'm sorry, I couldn't answer that: ${result.message}.` }));
+    if (result.sources.length) {
+      body.append(element("div", { className: "closest" },
+        element("span", { textContent: "These pages may help:" }),
+        ...result.sources.map((s) => reference(s, []))));
+    }
+    return;
+  }
+  title.textContent = "Here's what I found";
+  for (const sentence of result.sentences) {
+    body.append(cited(sentence.text, sources, result.sentences));
+  }
+  const table = evidenceTable(sources, result.sentences);
+  if (table) body.append(table);
+}
+
 async function* serverEvents(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -292,74 +356,40 @@ async function* serverEvents(response) {
   }
 }
 
-function personIcon() {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("class", "icon avatar");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0");
-  svg.append(path);
-  return svg;
-}
-
 async function ask(question) {
-  const messages = byId("messages");
   const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const title = element("span", { textContent: "Searching and checking the answer…" });
-  const body = element("div", { className: "answer-body" });
-  const answer = element("article", { className: "answer" },
-    element("div", { className: "answer-title" },
-      element("img", { src: "/static/logo.png", alt: "" }), title),
-    body);
-  messages.append(element("div", { className: "question-row" },
-    element("div", { className: "question" }, question, element("time", { textContent: time })),
-    personIcon()), answer);
-  answer.scrollIntoView({ block: "end" });
-
-  const sentences = [];
-  let abstained = false;
+  const card = exchange(question, time, "One moment, I'm checking the pages…");
+  card.answer.scrollIntoView({ block: "end" });
+  const result = { sentences: [], sources: [], abstained: false, message: "" };
+  const fail = (title, message) => {
+    card.title.textContent = title;
+    card.body.append(element("p", { className: "error", textContent: message }));
+  };
+  const request = { question, document_ids: selected.size ? [...selected] : null };
+  if (context) {
+    request.document_ids = context.documents.map((d) => d.document_id);
+    request.history_id = context.id;
+  }
   try {
     const response = await fetch("/chat", { method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, document_ids: selected.size ? [...selected] : null }) });
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
     if (!response.ok) throw new Error(await detail(response));
     for await (const [name, data] of serverEvents(response)) {
-      if (name === "abstain") {
-        abstained = true;
-        title.textContent = "Not found in the report";
-        body.append(element("p", { className: "note", textContent: `Not answered: ${data.message}.` }));
-      }
-      if (name === "sentence") {
-        title.textContent = "Answer";
-        data.node = element("p", { className: "sentence", textContent: data.text.replace(CITATION, "") });
-        sentences.push(data);
-        body.append(data.node);
-      }
+      if (name === "abstain") Object.assign(result, { abstained: true, message: data.message });
+      if (name === "sentence") result.sentences.push(data);
       if (name === "sources") {
-        const sources = new Map(data.map((s) => [s.label, s]));
-        for (const sentence of sentences) {
-          sentence.node.replaceWith(cited(sentence.text, sources, sentences));
-        }
-        if (abstained && data.length) {
-          body.append(element("div", { className: "closest" },
-            element("span", { textContent: "Closest pages:" }),
-            ...data.map((s) => reference(s, sentences))));
-        }
-        const table = abstained ? null : evidenceTable(sources, sentences);
-        if (table) body.append(table);
-        if (!abstained && data.length) showPage(data[0], termsFor(data[0], sentences));
+        result.sources = data;
+        render(card, result);
+        if (!result.abstained && data.length) showPage(data[0], termsFor(data[0], result.sentences));
       }
-      if (name === "error") {
-        title.textContent = "No answer";
-        body.append(element("p", { className: "error", textContent: data.message }));
-      }
+      if (name === "saved") loadHistory();
+      if (name === "unavailable") fail("That PDF isn't here any more", data.message);
+      if (name === "error") fail("Sorry, something went wrong", `I'm sorry: ${data.message}.`);
     }
   } catch (error) {
-    title.textContent = "No answer";
-    body.append(element("p", { className: "error", textContent: `No answer: ${error.message}` }));
+    fail("Sorry, something went wrong", `I'm sorry, I couldn't answer: ${error.message}`);
   }
-  answer.scrollIntoView({ block: "nearest" });
+  card.answer.scrollIntoView({ block: "nearest" });
 }
 
 byId("ask").addEventListener("submit", async (event) => {
@@ -368,7 +398,6 @@ byId("ask").addEventListener("submit", async (event) => {
   const button = event.target.querySelector(".send");
   const question = input.value.trim();
   if (!question || button.disabled) return;
-  byId("welcome")?.remove();
   input.value = "";
   button.disabled = true;
   await ask(question);
@@ -376,4 +405,70 @@ byId("ask").addEventListener("submit", async (event) => {
   input.focus();
 });
 
-refresh();
+// ---- history ----
+
+// Says which PDFs a follow-up will use, or that they have gone.
+function showContext() {
+  const bar = byId("context");
+  bar.hidden = !context;
+  if (!context) return;
+  const names = context.documents.map((d) => d.name).join(", ");
+  const missing = context.documents.filter((d) => !isAvailable(d.document_id));
+  byId("context-text").textContent = missing.length
+    ? `${missing.map((d) => d.name).join(", ")} is no longer available. Please add it again to get your answers.`
+    : `Follow-up questions will use: ${names}`;
+  bar.classList.toggle("bad", missing.length > 0);
+}
+
+async function openEntry(id) {
+  const response = await fetch(`/history/${id}`);
+  if (!response.ok) return loadHistory();
+  const entry = await response.json();
+  byId("messages").replaceChildren();
+  const card = exchange(entry.question, dateTime(entry.asked_at), "");
+  render(card, entry);
+  context = { id: entry.id, documents: entry.documents };
+  showContext();
+  if (!entry.abstained && entry.sources.length) {
+    showPage(entry.sources[0], termsFor(entry.sources[0], entry.sentences));
+  }
+}
+
+function historyRow(entry) {
+  const names = entry.documents.map((d) => d.available ? d.name : `${d.name} (deleted)`).join(", ");
+  const open = element("button", { type: "button", className: "past" },
+    element("span", { className: "past-question", textContent: entry.question }),
+    element("span", { className: "doc-meta", textContent: names || "no document" }),
+    element("span", { className: "doc-meta", textContent: dateTime(entry.asked_at) }));
+  open.addEventListener("click", () => openEntry(entry.id));
+  const remove = element("button", { type: "button", className: "delete", textContent: "×" });
+  remove.setAttribute("aria-label", `Remove from history: ${entry.question}`);
+  remove.addEventListener("click", async () => {
+    await fetch(`/history/${entry.id}`, { method: "DELETE" });
+    if (context?.id === entry.id) newChat();
+    loadHistory();
+  });
+  return element("li", {}, open, remove);
+}
+
+async function loadHistory() {
+  try {
+    const entries = await (await fetch("/history")).json();
+    byId("history").replaceChildren(...entries.map(historyRow));
+    byId("history-empty").hidden = entries.length > 0;
+  } catch {
+    // The health line already says the server cannot be reached.
+  }
+}
+
+function newChat() {
+  context = null;
+  showContext();
+  byId("messages").replaceChildren(element("p", { id: "welcome",
+    textContent: "Hello! Ask me anything about your documents. Please check the cited page before relying on a number." }));
+}
+
+byId("new-chat").addEventListener("click", newChat);
+
+newChat();
+refresh().then(loadHistory);

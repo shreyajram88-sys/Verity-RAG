@@ -29,6 +29,10 @@
       <h2 id="documents-heading">Documents</h2>
       <ul id="documents"></ul>
 
+      <h2>History</h2>
+      <p id="history-empty" class="hint">Your questions will be kept here.</p>
+      <ul id="history"></ul>
+
       <dl class="system">
         <dt>Storage:</dt><dd id="storage">–</dd>
         <dt>Database:</dt><dd id="database">–</dd>
@@ -55,6 +59,10 @@
           <div id="messages" aria-live="polite">
             <p id="welcome">Ask about a figure, a table or a passage. Check the cited page before relying on a number.</p>
           </div>
+          <div id="context" hidden>
+            <span id="context-text"></span>
+            <button id="new-chat" type="button">New chat</button>
+          </div>
           <form id="ask">
             <label for="question" class="sr-only">Your question</label>
             <input id="question" maxlength="500" autocomplete="off" required
@@ -79,7 +87,7 @@
               <span id="zoom-level">100%</span>
               <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
               <button id="highlight" type="button" class="toggle" aria-pressed="true">Highlighted evidence</button>
-              <a id="viewer-full" target="_blank" rel="noopener" hidden>Open full size</a>
+              <a id="viewer-full" target="_blank" rel="noopener" hidden>Open PDF at this page</a>
               <button id="viewer-close" type="button" aria-label="Close">×</button>
             </div>
           </div>

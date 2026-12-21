@@ -199,8 +199,11 @@ class Index:
 
     def subject(self, documents: list[str] | None = None) -> str | None:
         rows = self.db.execute("SELECT document_id, name FROM subjects")
-        names = sorted({n for d, n in rows if documents is None or d in documents})
-        return " and ".join(names) or None
+        found = {d: n for d, n in rows}
+        searched = self._live() if documents is None else documents
+        names = {found.get(d) for d in searched}
+        # Only when every document searched is about the same company.
+        return names.pop() if len(names) == 1 else None
 
     def bases(self, question: str, documents: list[str] | None = None) -> list[str]:
         """Which primary statements (if any) should get extra weight for this question."""
@@ -209,7 +212,7 @@ class Index:
         return wanted_bases(question, items)
 
     def search(self, query: str, mode: str = "hybrid", limit: int = 10, candidates: int = 40,
-               documents: list[str] | None = None) -> list[Hit]:
+               documents: list[str] | None = None, prefer_statements: bool = True) -> list[Hit]:
         """`mode` is dense, sparse, hybrid (RRF) or rerank (hybrid, then cross-encoder)."""
         if mode not in ("dense", "sparse", "hybrid", "rerank"):
             raise ValueError(f"unknown search mode: {mode}")
@@ -238,7 +241,7 @@ class Index:
             prefetch = [models.Prefetch(query=vector, using=using, filter=only_live,
                                         limit=max(wanted, candidates))
                         for vector, using in vectors]
-            bases = self.bases(query, documents)
+            bases = self.bases(query, documents) if prefer_statements else []
             if bases:  # primary statements compete in their own two rankings as well
                 statements = models.Filter(must=[
                     only_live,

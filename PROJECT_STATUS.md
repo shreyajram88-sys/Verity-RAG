@@ -261,3 +261,12 @@ The plan's end-to-end test in Edge is **not written**: it needs the Playwright p
 The page follows the user's mockup, with their logo (`frontend/logo.png`): sidebar, workspace header, chat with page-reference buttons, financial evidence table and a page viewer with zoom and highlighted figures. 213 tests pass, including the Edge tests with real models.
 
 Where the mockup claimed things the app does not do, real values are shown: "Statement-aware ranking" instead of "Cross-Encoder Reranked"; "Hybrid Document RAG" instead of "Multimodal"; "Citations and figures found in the source" instead of "100% Grounded". The accounting-standard row and filter button were left out.
+
+## Sample documents, history and tone (21 December 2026)
+
+- Sample PDFs in `data/sample_documents/` (not committed): Infosys annual report, SIPRI military expenditure 2025, Stanford AI Index 2026, an Elon Musk interview transcript (web page saved as PDF from spaceship.com.au). `scripts/add_defaults.py` adds them to a running server. WEF Global Risks Report: not added, its site refused automated download.
+- `src/agent/scope.py`: with several documents, a question uses the ticked ones, else the one it names, else the company accounts for "consolidated"/"standalone", else the one most results come from.
+- `src/api/history.py`: questions and answers kept in `history.db`, also after the PDF is deleted. Following up on a deleted PDF is refused with a polite message.
+- Friendly wording is in the page only; the model's instructions were not changed.
+- Fixed an older bug: rows with the same label in different sections (current and non-current lease liabilities) were merged in calculations.
+- With all four documents loaded: original set 53/56 answered, 87% figures right, 13/13 declined; other sets 10/13 and 22/22, all unanswerable declined; about 2.4 s per question. 230 tests pass.

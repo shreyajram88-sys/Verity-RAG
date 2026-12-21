@@ -100,6 +100,28 @@ def _both_bases(question: str, cells: list[dict]) -> list[Fact]:
     return facts
 
 
+def _sections(question: str, cells: list[dict]) -> list[list[dict]]:
+    """One group per row, keeping same-named rows in different sections apart.
+
+    "Lease liabilities" is printed under both current and non-current liabilities.
+    When the question says which, only that one is returned.
+    """
+    groups: dict[tuple, list[dict]] = {}
+    for cell in cells:
+        groups.setdefault((cell["page"], cell["row"], cell["section"]), []).append(cell)
+    first_page = next(iter(groups))[0]
+    found = [group for key, group in groups.items() if key[0] == first_page]
+
+    asked = re.search(r"\b(non[- ]?)?current\b", question, re.IGNORECASE)
+    if asked and len(found) > 1:
+        def matches(group: list[dict]) -> bool:
+            section = re.search(r"\b(non[- ]?)?current\b", group[0]["section"], re.IGNORECASE)
+            return bool(section) and bool(section[1]) == bool(asked[1])
+
+        found = [group for group in found if matches(group)] or found
+    return found
+
+
 def _facts_for(question: str, cells: list[dict], basis: str) -> list[Fact]:
     usable = [c for c in cells if c["basis"] == basis and c["reliable"] and _YEAR.search(c["column"])]
     by_item: dict[str, list[dict]] = {}
@@ -108,15 +130,16 @@ def _facts_for(question: str, cells: list[dict], basis: str) -> list[Fact]:
             by_item.setdefault(item, []).append(cell)
 
     facts = []
-    for item in _wanted_items(question, set(by_item)):
-        first = by_item[item][0]
-        same = [c for c in by_item[item] if c["page"] == first["page"] and c["row"] == first["row"]]
+    for same in (group for item in _wanted_items(question, set(by_item))
+                 for group in _sections(question, by_item[item])):
+        first = same[0]
         years = {_YEAR.search(c["column"])[1]: c for c in same}
         unit = first["unit"] or ""
         money = "₹ " if unit == "crore" else ""
         values = "; ".join(f"fiscal {year}: {money}{years[year]['value']} {unit}".rstrip()
                            for year in sorted(years, reverse=True))
-        text = f"{basis.title()} statement, {first['row']}. {values}."
+        where = f" ({first['section']})" if first["section"] else ""
+        text = f"{basis.title()} statement, {first['row']}{where}. {values}."
         if len(years) == 2:
             old, new = (Decimal(years[y]["number"]) for y in sorted(years))
             change = new - old
