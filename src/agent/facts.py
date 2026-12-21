@@ -62,7 +62,27 @@ def _group(value: Decimal) -> str:
 
 def statement_facts(question: str, cells: list[dict]) -> list[Fact]:
     lowered = question.lower()
-    basis = "standalone" if "standalone" in lowered else "consolidated"
+    if "standalone" in lowered and "consolidated" in lowered:
+        return _both_bases(question, cells)
+    return _facts_for(question, cells, "standalone" if "standalone" in lowered else "consolidated")
+
+
+def _both_bases(question: str, cells: list[dict]) -> list[Fact]:
+    """Both sets of figures, and the difference between them for the latest year."""
+    group, parent = (_facts_for(question, cells, b) for b in ("consolidated", "standalone"))
+    facts = group + parent
+    for left, right in zip(group, parent):
+        pattern = r"fiscal (20\d\d): (?:₹ )?([\d,]+(?:\.\d+)?)"
+        first, second = re.search(pattern, left.text), re.search(pattern, right.text)
+        if first and second and first[1] == second[1]:
+            gap = Decimal(first[2].replace(",", "")) - Decimal(second[2].replace(",", ""))
+            facts.append(Fact(left.page, left.printed_page,
+                              f"Consolidated minus standalone, fiscal {first[1]}: "
+                              f"difference of {_group(gap)}."))
+    return facts
+
+
+def _facts_for(question: str, cells: list[dict], basis: str) -> list[Fact]:
     usable = [c for c in cells if c["basis"] == basis and c["reliable"] and _YEAR.search(c["column"])]
     by_item: dict[str, list[dict]] = {}
     for cell in usable:
@@ -88,5 +108,82 @@ def statement_facts(question: str, cells: list[dict]) -> list[Fact]:
                 percent = (change / old * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 text += f" ({abs(percent)}%)"
             text += "."
+        facts.append(Fact(first["page"], first["printed_page"], text))
+    return facts
+
+
+# Words that appear in questions and labels without saying what is measured.
+_FILLER = frozenset("a an and are as at by did does do during for from how in is it its many much "
+                    "of on or the their there this to was were what which who with more than above "
+                    "total fiscal year".split())
+
+
+def _terms(text: str) -> set[str]:
+    """Content words and figures, with plurals and "-al" endings removed."""
+    text = re.sub(r"\([^)]*\)", " ", text.lower())
+    words = re.findall(r"[a-z]+|\d+(?:\.\d+)?", text)
+    stems = {re.sub(r"(?<=\w{3})al$", "", re.sub(r"(?<=\w{2})s$", "", w)) for w in words}
+    return {w for w in stems if w not in _FILLER and not re.fullmatch(r"20\d\d", w)}
+
+
+def _series(cells: list[dict]) -> list[tuple[str, dict[str, dict], dict]]:
+    """Group figures into (label, {year: cell}, first cell), whichever way the table runs."""
+    groups: dict[tuple, dict[str, dict]] = {}
+    for cell in cells:
+        row_year = re.fullmatch(r"(?:fiscal\s*)?(20\d\d)", cell["row"].strip(), re.IGNORECASE)
+        column_year = _YEAR.search(cell["column"])
+        if column_year and not row_year:
+            label, year = f"{cell['section']} {cell['row']}", column_year[1]
+        elif row_year:  # years down the side, the measure across the top
+            label, year = f"{cell['section']} {cell['column']}", row_year[1]
+        else:
+            continue
+        key = (cell["page"], cell.get("table_id"), label.strip())
+        groups.setdefault(key, {}).setdefault(year, cell)
+    return [(key[2], years, next(iter(years.values()))) for key, years in groups.items()]
+
+
+def _describe(label: str, years: dict[str, dict]) -> str:
+    unit = next(iter(years.values()))["unit"] or ""
+    money = "₹ " if unit == "crore" else ""
+    values = "; ".join(f"fiscal {y}: {money}{years[y]['value']} {unit}".rstrip()
+                       for y in sorted(years, reverse=True))
+    text = f"{label}. {values}."
+    if len(years) == 2:
+        old, new = (Decimal(years[y]["number"]) for y in sorted(years))
+        change = new - old
+        direction = "increase" if change >= 0 else "decrease"
+        size = f"{money}{_group(abs(change))}"
+        text += f" Change: {direction} of {size} {'percentage points' if unit == '%' else unit}".rstrip()
+        text += "."
+    return text
+
+
+def table_facts(question: str, cells: list[dict], limit: int = 3,
+                full_match: bool = False) -> list[Fact]:
+    """Rows of any reliable table whose label the question spells out, with their change."""
+    asked = _terms(question)
+    scored = []
+    for label, years, first in _series([c for c in cells if c["reliable"]]):
+        terms = _terms(label)
+        matched = terms & asked
+        figures = {t for t in terms if t[0].isdigit()}
+        if len(matched) < 2 or not figures <= asked or len(matched) / len(terms) < (1.0 if full_match else 0.75):
+            continue
+        scored.append((len(matched) / len(terms), len(matched), label, years, first))
+    scored.sort(key=lambda s: (s[0], s[1]), reverse=True)
+    if not scored:
+        return []
+    best = [s for s in scored if (s[0], s[1]) == (scored[0][0], scored[0][1])][:limit]
+
+    facts = []
+    for _, _, label, years, first in best:
+        text = f"Table. {_describe(label, years)}"
+        for _, _, other_label, other_years, other in best:
+            shared = set(years) & set(other_years)
+            if (other["page"] != first["page"] and _terms(other_label) == _terms(label)
+                    and any(years[y]["number"] != other_years[y]["number"] for y in shared)):
+                text += " Another table in the report gives a different figure for this: state both."
+                break
         facts.append(Fact(first["page"], first["printed_page"], text))
     return facts

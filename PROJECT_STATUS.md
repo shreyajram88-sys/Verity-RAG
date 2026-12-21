@@ -210,3 +210,20 @@ Known limits:
 - Comparisons outside the three statements are often incomplete or declined: the model is not allowed to subtract (q048, q049, q051, q052, q055).
 - Segment revenue and client counts were declined although the report has them (q020, q022).
 - Sentences are checked after the whole draft is generated; streaming belongs to Phase 5.
+
+## Phase 4 answer improvements (21 December 2026)
+
+Added: figures and changes computed from other tables (retrieved pages first; elsewhere only on a full label match), both bases and their difference, conflicting figures flagged, a calculation from the cited page counts as support, a month or quarter must be named by the source, subsidiary-is-not-a-country prompt rules, 8 evidence chunks. Fixed a heading bug in table extraction (full-width headings were dropped); ingestion output is now `-v9`.
+
+175 tests pass; 85/85 verified table cells; hybrid search scores unchanged.
+
+| Set | Answerable answered | Figure questions right | Unanswerable declined |
+|---|---|---|---|
+| Original 69, before → after | 51 → 53 of 56 | 79% → 87% | 12 → 13 of 13 |
+| New unseen 21 (`unseen_answers.jsonl`), before → after | 7 → 10 of 13 | 54% → 77% | 7 → 8 of 8 |
+| Earlier 34 | 19 → 21 of 22 | 87.5% → 100% | 12 → 11 of 12 at first scoring |
+
+- The one regression (a month question answered with the full-year figure) was then fixed, giving 12/12; that question is no longer unseen. The new unseen 21 scored the same before and after that fix.
+- Still declined: Manufacturing revenue increase, fall in dividend payments (wording differs from the statement line), water-discharge growth, Financial Services segment revenue, interim dividend difference, North America share.
+- Still partial: the buyback cost gives only the figure excluding transaction costs.
+- Median 2 s per question (was 1.8).

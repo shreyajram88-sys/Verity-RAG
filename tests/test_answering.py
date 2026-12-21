@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from src.agent.answer import Answerer
-from src.agent.facts import statement_facts
+from src.agent.facts import statement_facts, table_facts
 from src.agent.llm import OllamaModel
 from src.agent.verify import Evidence, check_sentences
 from src.config import get_settings
@@ -91,6 +91,9 @@ class FakeIndex:
     def subject(self, documents=None):
         return None
 
+    def page_cells(self, pages):
+        return []
+
     def statement_cells(self, documents=None):
         return []
 
@@ -173,3 +176,102 @@ def test_the_model_is_told_whose_report_it_is_reading():
     index.subject = lambda documents=None: "Acme Limited"
     Answerer(index, lambda system, user: seen.append(system) or "NOT_IN_DOCUMENT").answer("Revenue?")
     assert "Acme Limited" in seen[0]
+
+
+def table_cell(row, column, value, section="", page=80, unit="crore", table="t1"):
+    return {"row": row, "column": column, "value": value, "number": value.replace(",", ""),
+            "unit": unit, "section": section, "page": page, "printed_page": page + 31,
+            "table_id": table, "reliable": 1, "basis": None}
+
+
+SEGMENTS = [table_cell(year, column, value, section)
+            for section, values in (("Segmental revenues", ("29,078", "25,207")),
+                                    ("Segmental operating income", ("6,444", "4,856")))
+            for year, value in zip(("2026", "2025"), values)
+            for column in ("Manufacturing",)]
+
+
+def test_a_table_with_years_down_the_side_is_read_and_subtracted():
+    [fact] = table_facts("By how much did Manufacturing segment revenue increase?", SEGMENTS)
+    for expected in ("29,078", "25,207", "3,871"):
+        assert expected in fact.text
+    assert "6,444" not in fact.text
+
+
+def test_the_numbers_in_a_row_label_must_match():
+    cells = [table_cell(f"{size} million dollar +", year, value, unit=None, page=88)
+             for size, values in (("100", ("41", "39")), ("10", ("328", "309")))
+             for year, value in zip(("2026", "2025"), values)]
+    [fact] = table_facts("How many more clients above 10 million US dollars were there?", cells)
+    assert "328" in fact.text and "19" in fact.text and "41" not in fact.text
+
+
+def test_percentages_change_in_points():
+    cells = [table_cell("Turnover rate", f"Fiscal {y}", v, unit="%") for y, v in
+             (("2026", "12.6"), ("2025", "14.1"))]
+    [fact] = table_facts("How did the turnover rate change?", cells)
+    assert "decrease of 1.5 percentage points" in fact.text
+
+
+def test_conflicting_tables_are_reported_not_silently_picked():
+    cells = [table_cell("Total volume of water consumption", "Fiscal 2026", value, page=page,
+                        unit="kilolitres", table=f"p{page}")
+             for page, value in ((173, "20,29,557"), (179, "3,79,476"))]
+    facts = table_facts("What was total water consumption?", cells)
+    assert len(facts) == 2
+    assert all("different figure" in f.text for f in facts)
+
+
+def test_unrelated_rows_give_no_table_facts():
+    assert table_facts("What revenue came from Australia?", SEGMENTS) == []
+
+
+def test_comparing_bases_uses_both_and_subtracts():
+    cells = [cell("Profit for the year", "Year ended March 31, 2026", "29,474"),
+             cell("Profit for the year", "Year ended March 31, 2026", "29,211", "standalone", 209)]
+    facts = statement_facts("Compare consolidated and standalone profit for the year", cells)
+    text = " ".join(f.text for f in facts)
+    for expected in ("29,474", "29,211", "263"):
+        assert expected in text
+
+
+def test_a_calculation_from_the_cited_page_supports_the_sentence():
+    sources = [Evidence("E1", 88, None, "1,018 992"), Evidence("F1", 88, None, "increase of 26"),
+               Evidence("F2", 90, None, "increase of 77")]
+    [sentence] = check_sentences("There were 26 more clients [E1].", "How many more?", sources)
+    assert sentence.labels == ("E1", "F1")
+    assert not check_sentences("There were 77 more clients [E1].", "How many more?", sources)
+
+
+def test_a_table_off_the_retrieved_pages_is_found_only_on_a_full_match():
+    class Index(FakeIndex):
+        def all_cells(self, documents=None):
+            return SEGMENTS
+
+    index = Index([hit("The segments are listed here.", page=35)])
+    built = Answerer(index, lambda s, u: "")
+    assert any("29,078" in e.text for e in built.gather("Manufacturing segment revenue"))
+    assert not any("29,078" in e.text for e in built.gather("Agriculture segment revenue"))
+
+
+@pytest.mark.parametrize("question, ok", [
+    ("What was revenue in April 2026?", False),           # the source is a full year
+    ("What was revenue in the third quarter?", False),
+    ("What was revenue in fiscal 2026?", True),
+    ("What did the Board approve in September 2025?", True),  # the source names the month
+])
+def test_a_month_or_quarter_must_be_named_by_the_source(question, ok):
+    sources = [Evidence("E1", 1, None,
+                        "Revenue for the year ended March 31, 2026. September 11, 2025 approval.")]
+    said = "It was recorded for the year ended March 31, 2026 [E1]."
+    assert bool(check_sentences(said, question, sources)) is ok
+
+
+def test_year_end_months_are_not_sub_periods():
+    """"Between March 2025 and March 2026" compares two year ends."""
+    sources = [Evidence("F1", 1, None, "increase of 7,064"),
+               Evidence("E1", 2, None, "As at March 31, 2026. As at April 1, 2024.")]
+    said = "Assets rose by 7,064 [F1]."
+    assert check_sentences(said, "How much did assets rise between March 2025 and March 2026?",
+                           sources)
+    assert not check_sentences(said, "How much did assets rise in April 2026?", sources)

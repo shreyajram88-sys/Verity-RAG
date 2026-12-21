@@ -218,3 +218,10 @@ def test_long_table_repeats_header_and_section_in_every_chunk():
 def test_one_oversized_row_is_still_within_the_limit():
     chunks = table_chunks(["Label", "2026"], [["word " * 100, "5"]], "Ctx", 30, words)
     assert chunks and all(words(c) <= 30 for c in chunks)
+
+
+def test_a_full_width_heading_survives_being_centred():
+    header = ["Particulars", "Communication"]
+    rows = [["Segmental revenues"] * 2, ["2026", "21,765"]]
+    [figure] = extract_cells(header, rows, "crore", [(2, 200), (2, 60)])
+    assert figure.section == "Segmental revenues"

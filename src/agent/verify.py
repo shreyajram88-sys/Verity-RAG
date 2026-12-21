@@ -86,6 +86,22 @@ def _change_is_consistent(sentence: str, labels: tuple[str, ...],
     return True
 
 
+_SUB_PERIOD = re.compile(rf"\b({_MONTHS})\s+20\d\d\b|\b(first|second|third|fourth)\s+quarter\b|"
+                         r"\b(Q[1-4])\b", re.IGNORECASE)
+
+
+_YEAR_END = re.compile(rf"(?:year ended|as at)\s+({_MONTHS})\s+3[01]\b", re.IGNORECASE)
+
+
+def _covers_period(question: str, sources: list[Evidence], evidence: list[Evidence]) -> bool:
+    """A full-year figure does not answer a question about one month or quarter."""
+    year_ends = {month.lower() for item in evidence for month in _YEAR_END.findall(item.text)}
+    wanted = [period for match in _SUB_PERIOD.findall(question)
+              if (period := next(filter(None, match))).lower() not in year_ends]
+    return all(any(period.lower() in source.text.lower() for source in sources)
+               for period in wanted)
+
+
 def check_sentences(draft: str, question: str, evidence: list[Evidence]) -> list[Sentence]:
     """Keep sentences whose citations all exist and whose figures all appear in them."""
     sources = {item.label: item for item in evidence}
@@ -98,8 +114,18 @@ def check_sentences(draft: str, question: str, evidence: list[Evidence]) -> list
         if not labels or any(label not in sources for label in labels):
             continue
         available = asked.union(*(numbers_in(sources[label].text) for label in labels))
+        # A figure calculated from a cited page counts, and its source is added to the citations.
+        missing = claimed_figures(sentence) - available
+        pages = {sources[label].page for label in labels}
+        for item in evidence:
+            if missing and item.label.startswith("F") and item.page in pages:
+                found = missing & numbers_in(item.text)
+                if found:
+                    labels, missing = (*labels, item.label), missing - found
+                    available |= numbers_in(item.text)
         years = {Decimal(y) for y in _PERIOD.findall(_CITATION.sub(" ", sentence)) if y}
         if (years <= everywhere
+                and _covers_period(question, [sources[x] for x in labels if x in sources], evidence)
                 and all(_supported(n, available) for n in claimed_figures(sentence))
                 and _change_is_consistent(sentence, labels, sources)):
             accepted.append(Sentence(sentence, labels))

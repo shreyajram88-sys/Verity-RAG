@@ -163,6 +163,17 @@ class Index:
         names = [column[0] for column in rows.description]
         return [dict(zip(names, row)) for row in rows]
 
+    def page_cells(self, pages: list[tuple[str, int]]) -> list[dict]:
+        """Table figures on the given (document, page) pairs."""
+        return [cell for document_id, page in dict.fromkeys(pages)
+                for cell in self.cells(document_id, page)]
+
+    def all_cells(self, documents: list[str] | None = None) -> list[dict]:
+        rows = self.db.execute("SELECT * FROM cells ORDER BY page, rowid")
+        names = [column[0] for column in rows.description]
+        return [dict(zip(names, row)) for row in rows
+                if documents is None or row[0] in documents]
+
     def statement_cells(self, documents: list[str] | None = None) -> list[dict]:
         """Table figures on the primary statements, the only ones used for calculation."""
         rows = self.db.execute(

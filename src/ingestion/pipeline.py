@@ -23,7 +23,7 @@ from src.ingestion.text import MONEY, clean, find_unit
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = 8
+PIPELINE_VERSION = 9
 MAX_TOKENS = 480  # the embedding model reads 512
 MAX_BYTES = 100 * 1024 * 1024
 MIN_COVERAGE = 0.6  # below this share of page words, keep the raw text layer too

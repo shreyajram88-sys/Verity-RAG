@@ -111,6 +111,7 @@ def _tell_apart(header: list[str], rows: list[list[str]], labels: list[str],
 def _headings(rows: list[list[str]], styles: list[Style] | None) -> list[str]:
     """The heading path in force at each row, e.g. "Current investments > Quoted"."""
     stack: list[tuple[Style, str]] = []
+    banners: set[str] = set()  # headings repeated across every column
     paths, had_data = [], False
     for index, row in enumerate(rows):
         if _is_header(row):
@@ -123,13 +124,16 @@ def _headings(rows: list[list[str]], styles: list[Style] | None) -> list[str]:
             else:
                 while had_data and stack and stack[-1][0] >= style:
                     stack.pop()
+            if len(row) > 1 and all(row):
+                banners.add(row[0])
             stack.append((style, row[0]))
             had_data = False
         else:
             had_data = True
             style = styles[index] if styles else None
             # A heading printed deeper than this row cannot be its parent.
-            while style and stack and stack[-1][0] and stack[-1][0] > style:
+            while (style and stack and stack[-1][0] and stack[-1][1] not in banners
+                   and stack[-1][0] > style):
                 stack.pop()
             if _OWN_HEADING.match(row[0]):
                 stack = []
