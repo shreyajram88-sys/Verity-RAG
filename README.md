@@ -2,7 +2,7 @@
 
 A local, zero-cost question-answering application for financial and technical PDFs, with page citations.
 
-**Current stage: Phase 0 (foundations) complete.** Ingestion, retrieval, answering, API, UI and evaluation are not built yet. The plan is in [docs/REVISED_PLAN.md](docs/REVISED_PLAN.md); it supersedes the older files in `docs/`.
+**Current stage: Phase 2 (ingestion) built; table accuracy target only partly met** (see `PROJECT_STATUS.md`). Retrieval, answering, API and UI are not built yet. The plan is in [docs/REVISED_PLAN.md](docs/REVISED_PLAN.md); it supersedes the older files in `docs/`.
 
 ## Rules
 
@@ -28,6 +28,16 @@ Run from the project root. Python 3.13 and [Ollama](https://ollama.com) with `qw
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
+```
+
+## Ingest a report
+
+```powershell
+.\.venv\Scripts\python.exe -m src.ingestion.pipeline data\sample_documents\infosys_annual_report.pdf
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.check_tables
 ```
 
 ## Configuration

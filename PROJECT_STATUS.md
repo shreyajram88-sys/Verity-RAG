@@ -96,3 +96,23 @@ Limits:
 - The labels were written by Claude and have not been reviewed by a person. The checks prove the evidence is on the page, not that the question is worded unambiguously.
 - Each question lists one supporting location per fact. Many figures repeat elsewhere in the report, so retrieval and citation scores may understate quality until valid alternative pages are added (review misses in Phase 3).
 - The report has no scanned pages, so OCR needs a separate fixture in Phase 2.
+
+## Phase 2 — ingestion (21 December 2026): built; accuracy criterion partly met
+
+Code: `src/ingestion/` (text, tables, chunking, pipeline). Output: `C:\verity-data\processed\602f04ec2abfacbf-v4`.
+
+Full report (383 pages): no failed pages; 382 parsed from the text layer, 1 by OCR (cover); 3 pages also kept as raw text (`layout_fallback`); 1,490 chunks (largest 480 tokens); 9,195 table figures, all present in the page text layer; 62 figures saved as uninterpreted images. About 5 minutes, peak 3.0 GB RAM and 1.3 GB VRAM. 96 tests pass.
+
+Exit criteria:
+- Every page accounted for: met.
+- Memory bounded: met.
+- At least 90% of sampled table cells correct with headers and units:
+  - 63/63 (100%) on the hand-read sample of main statements. Fixes were tuned against it.
+  - **22/30 (73%) on a random sample from five pages not used for any fix: not met.** All 30 values were right; the faults were column or row attribution (6, page 168, merged label columns) and share counts labelled crore (2, page 245).
+
+Known limits:
+- 335 figures on 36 pages have no row label. Phase 4 must not calculate from them.
+- Only the nearest section heading is kept, so a row such as "Government bonds" can appear under both current and non-current investments without saying which (page 306).
+- 2,948 figures have no unit. Many are counts or pages that state none, but the share that is a missed unit is not measured.
+- Chunking is our own page-bounded packer, not Docling `HybridChunker` as the plan said, so that each chunk cites exactly one page and table chunks repeat their headers.
+- Table records are JSONL; loading them into SQLite belongs to Phase 3.
