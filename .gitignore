@@ -1,0 +1,43 @@
+# Python environments and interpreter artifacts
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Test, type-check, lint, and build caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+htmlcov/
+coverage.xml
+*.cover
+build/
+dist/
+*.egg-info/
+
+# Generated local indexes and document data; keep empty directory markers
+data/uploads/*
+!data/uploads/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/indexes/
+data/sample_documents/*
+!data/sample_documents/.gitkeep
+evaluation/results/*
+!evaluation/results/.gitkeep
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

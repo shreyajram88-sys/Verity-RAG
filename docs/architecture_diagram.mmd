@@ -1,0 +1,60 @@
+flowchart LR
+    U[User] --> UI[Streamlit frontend]
+    UI -->|PDF upload / list| API[FastAPI API]
+    UI -->|Question over SSE| API
+
+    subgraph ING[Document ingestion]
+        VALID[Validate PDF and assign document ID]
+        PARSE[PyMuPDF + pdfplumber<br/>layout, text, tables, images]
+        OCR[Tesseract OCR<br/>optional scanned-page fallback]
+        REC[Structured records<br/>text / table / figure / provenance]
+        CHUNK[Section-aware and table-aware chunking]
+        ASSET[(Original PDFs and extracted assets)]
+        VALID --> PARSE
+        PARSE -. scanned pages .-> OCR
+        PARSE --> REC
+        OCR --> REC
+        REC --> CHUNK
+        VALID --> ASSET
+        PARSE --> ASSET
+    end
+
+    API --> VALID
+    CHUNK --> EMB[Configurable dense embeddings]
+    CHUNK --> BM25[BM25 sparse index]
+    EMB --> Q[(Qdrant persistent vector store)]
+    API --> ROUTER[Controlled question router]
+    ROUTER --> DENSE[Dense retrieval]
+    ROUTER --> SPARSE[BM25 retrieval]
+    Q --> DENSE
+    DENSE --> RRF[Reciprocal Rank Fusion]
+    SPARSE --> RRF
+    RRF --> RERANK[Cross-encoder reranker<br/>optional / configurable]
+    RERANK --> SELECT[Evidence and provenance selection]
+    ROUTER --> TOOLS[Table lookup / validated arithmetic /
+    optional chart vision]
+    SELECT --> TOOLS
+    TOOLS --> LLM[Configurable LLM provider]
+    SELECT --> LLM
+    LLM --> CIT[Citation validation and abstention checks]
+    CIT -->|token, sources, complete/error SSE| API
+    API --> UI
+
+    subgraph EVAL[Offline evaluation: independent tracks]
+        DATA[Versioned questions,
+        references and relevant sources]
+        RET[Retrieval metrics
+        Recall@k / latency]
+        ANS[Answer metrics
+        faithfulness / relevancy /
+        context / citations / latency]
+        OUT[(CSV / JSON results)]
+        DATA --> RET
+        DATA --> ANS
+        RET --> OUT
+        ANS --> OUT
+    end
+    Q -. same evaluated corpus .-> RET
+    LLM -. generated responses .-> ANS
+
+    classDef planned stroke-dasharray: 5 5;

@@ -1,0 +1,5 @@
+# Phase 2 configuration dependencies only.
+# API, ingestion, retrieval, model, UI, and evaluation dependencies are added
+# alongside the phases that implement them.
+pydantic-settings>=2.6,<3
+python-dotenv>=1.0,<2
