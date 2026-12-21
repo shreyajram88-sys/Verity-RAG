@@ -84,3 +84,15 @@ Model revisions used:
 - `docling-project/docling-layout-heron` 8f39ad3c0b4c58e9c2d2c84a38465abf757272d8
 - `docling-project/docling-models` fc0f2d45e2218ea24bce5045f58a389aed16dc23
 - `Qdrant/bm25` 22b8d2af71a76161e18dd432d2cee0eefa66e412
+
+## Phase 1 — golden set and evaluation harness (21 December 2026): complete, awaiting user review
+
+- Report: `data/sample_documents/infosys_annual_report.pdf`, 383 pages, not committed. SHA-256 starts `602f04ec2abfacbf`.
+- `evaluation/golden_set.jsonl`: 69 questions (24 table cell, 16 text, 11 comparison, 5 multi-page, 13 unanswerable). Review sheet: `evaluation/golden_set_review.md`.
+- `src/eval/metrics.py`: Recall@k, reciprocal rank, NDCG@k, cell value and unit match, citation page precision and recall, abstention precision and recall.
+- Verified: 61 tests pass. Each quote is on its labelled page and each expected number is quoted or derived; deliberately wrong page, value and subtraction are rejected.
+
+Limits:
+- The labels were written by Claude and have not been reviewed by a person. The checks prove the evidence is on the page, not that the question is worded unambiguously.
+- Each question lists one supporting location per fact. Many figures repeat elsewhere in the report, so retrieval and citation scores may understate quality until valid alternative pages are added (review misses in Phase 3).
+- The report has no scanned pages, so OCR needs a separate fixture in Phase 2.
