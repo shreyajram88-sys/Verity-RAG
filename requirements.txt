@@ -1,5 +1,30 @@
-# Phase 2 configuration dependencies only.
-# API, ingestion, retrieval, model, UI, and evaluation dependencies are added
-# alongside the phases that implement them.
-pydantic-settings>=2.6,<3
-python-dotenv>=1.0,<2
+# Direct dependencies. Exact versions of everything are in requirements.lock.txt.
+# Install:  .\.venv\Scripts\python.exe -m pip install -r requirements.lock.txt
+--extra-index-url https://download.pytorch.org/whl/cu128
+
+pydantic-settings==2.16.2
+python-dotenv==1.2.4
+
+# PyTorch with CUDA 12.8
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+
+# Ingestion
+docling==2.145.0
+pymupdf==1.28.2
+rapidocr==3.10.0
+onnxruntime==1.31.1
+
+# Retrieval
+qdrant-client==1.20.0
+fastembed==0.9.1
+sentence-transformers==6.2.0
+
+# API
+fastapi==0.162.0
+uvicorn==0.54.0
+httpx==0.28.1
+python-multipart==0.0.32
+
+# Tests
+pytest==9.2.0

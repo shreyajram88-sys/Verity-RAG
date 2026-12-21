@@ -56,3 +56,31 @@
 ## Next steps
 
 1. Phase 3: implement PDF text, layout, table, image, and OCR extraction using the architecture in `docs/architecture.md`.
+
+## Phase 0 — foundations (21 December 2026): complete
+
+This section supersedes "Current position", "Unresolved" and "Next steps" above. The plan is `docs/REVISED_PLAN.md`; next is Phase 1 (golden set and evaluation harness).
+
+- Local Git repository, no remote.
+- Settings accept only local Ollama and localhost services; runtime data defaults to `C:\verity-data`.
+- Installed into the existing `.venv` (5.5 GB): PyTorch 2.11.0+cu128, Docling 2.145.0, RapidOCR, sentence-transformers, FastEmbed, qdrant-client, FastAPI, pytest. Pinned in `requirements.lock.txt`; releases limited to before 1 November 2026.
+- Qdrant runs **embedded**: Docker and WSL are not installed. Switch with `QDRANT_MODE=server` once a local server exists.
+- `OLLAMA_NO_CLOUD=1` set as a user environment variable.
+
+Verified:
+- 39 tests pass, including imports, CUDA and a persisted dense + BM25 RRF query.
+- `scripts.smoke_models`: Docling found a table and read an image page by OCR; embeddings and reranker ran on CUDA; BM25 encoder and `qwen3.5:4b` responded.
+- `pip check` clean; no Code Integrity block events for Python in the preceding 24 hours.
+- Ollama: about 77 tokens/s warm, 8 s cold load.
+
+Known limits:
+- RapidOCR runs on CPU (the installed onnxruntime has no CUDA provider).
+- The first smoke run spent several minutes at the Ollama step; repeat loads took 8 s. Cause not identified.
+- `.venv` is inside OneDrive.
+
+Model revisions used:
+- `BAAI/bge-small-en-v1.5` 5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
+- `BAAI/bge-reranker-base` 2cfc18c9415c912f9d8155881c133215df768a70
+- `docling-project/docling-layout-heron` 8f39ad3c0b4c58e9c2d2c84a38465abf757272d8
+- `docling-project/docling-models` fc0f2d45e2218ea24bce5045f58a389aed16dc23
+- `Qdrant/bm25` 22b8d2af71a76161e18dd432d2cee0eefa66e412

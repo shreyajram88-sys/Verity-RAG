@@ -2,20 +2,23 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 class Settings(BaseSettings):
-    """Runtime configuration shared by the application's future modules.
+    """Runtime configuration shared by the application's modules.
 
-    Relative data paths are resolved from the repository root, independent of
-    the process working directory. Reading settings never creates directories.
+    Every model and service must run on this machine. Runtime data lives under
+    `data_dir`, outside the synced project folder. Other relative paths resolve
+    from the repository root. Reading settings never creates directories.
     """
 
     model_config = SettingsConfigDict(
@@ -25,56 +28,62 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    llm_provider: str = "openai"
-    llm_model: str = "gpt-4o-mini"
+    llm_provider: Literal["ollama"] = "ollama"
+    llm_model: str = "qwen3.5:4b"
+    llm_num_ctx: int = Field(default=8192, ge=2048)
+    ollama_url: str = "http://127.0.0.1:11434"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     reranker_model: str = "BAAI/bge-reranker-base"
-    qdrant_url: str = "http://localhost:6333"
 
-    data_dir: Path = Path("data")
+    qdrant_mode: Literal["embedded", "server"] = "embedded"
+    qdrant_url: str = "http://127.0.0.1:6333"
+
+    data_dir: Path = Path("C:/verity-data")
+    uploads_dir: Path | None = None
+    processed_dir: Path | None = None
+    qdrant_path: Path | None = None
+    database_path: Path | None = None
+
     sample_documents_dir: Path = Path("data/sample_documents")
-    uploads_dir: Path = Path("data/uploads")
-    processed_dir: Path = Path("data/processed")
     evaluation_dir: Path = Path("evaluation")
     evaluation_results_dir: Path = Path("evaluation/results")
 
-    @field_validator(
-        "llm_provider", "llm_model", "embedding_model", "reranker_model"
-    )
+    @field_validator("llm_model", "embedding_model", "reranker_model")
     @classmethod
-    def require_non_empty_model_settings(cls, value: str) -> str:
-        """Reject blank provider and model identifiers early."""
+    def require_local_model_name(cls, value: str) -> str:
+        """Reject blank names and Ollama's cloud-hosted model tags."""
         normalized = value.strip()
         if not normalized:
-            raise ValueError("Provider and model settings must not be blank")
+            raise ValueError("Model settings must not be blank")
+        if normalized.endswith((":cloud", "-cloud")):
+            raise ValueError("Cloud models are not allowed")
         return normalized
 
-    @field_validator("qdrant_url")
+    @field_validator("ollama_url", "qdrant_url")
     @classmethod
-    def validate_qdrant_url(cls, value: str) -> str:
-        """Require an absolute HTTP(S) URL for Qdrant."""
+    def require_local_url(cls, value: str) -> str:
+        """Require an HTTP(S) URL that points at this machine."""
         normalized = value.strip().rstrip("/")
         parsed = urlparse(normalized)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("QDRANT_URL must be an absolute http(s) URL")
+        if parsed.scheme not in {"http", "https"} or parsed.hostname not in LOCAL_HOSTS:
+            raise ValueError("Service URLs must be http(s) on localhost")
         return normalized
 
     @model_validator(mode="after")
-    def resolve_relative_paths(self) -> "Settings":
-        """Resolve configured relative paths against the project root."""
-        path_fields = (
-            "data_dir",
-            "sample_documents_dir",
-            "uploads_dir",
-            "processed_dir",
-            "evaluation_dir",
-            "evaluation_results_dir",
-        )
-        for field_name in path_fields:
-            path = getattr(self, field_name).expanduser()
-            if not path.is_absolute():
-                path = PROJECT_ROOT / path
-            setattr(self, field_name, path.resolve())
+    def resolve_paths(self) -> "Settings":
+        """Make paths absolute and derive runtime paths from `data_dir`."""
+
+        def absolute(path: Path) -> Path:
+            path = path.expanduser()
+            return (path if path.is_absolute() else PROJECT_ROOT / path).resolve()
+
+        for name in ("data_dir", "sample_documents_dir", "evaluation_dir",
+                     "evaluation_results_dir"):
+            setattr(self, name, absolute(getattr(self, name)))
+        for name, leaf in (("uploads_dir", "uploads"), ("processed_dir", "processed"),
+                           ("qdrant_path", "qdrant"), ("database_path", "verity.db")):
+            value = getattr(self, name)
+            setattr(self, name, absolute(value) if value else self.data_dir / leaf)
         return self
 
 
