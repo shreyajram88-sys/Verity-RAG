@@ -169,3 +169,21 @@ Hybrid search, labelled page:
 - The held-back questions were written by Claude, who had already seen the report and earlier misses; they are unused for tuning, not independent.
 - The rule relies on these statement titles; other report styles are untested.
 - The reranker still ranks worse than hybrid (held-back Recall@10 0.750).
+
+## Phase 3 second search round (21 December 2026): target met on an unseen set
+
+A question now also counts as a figure question when it names a line item printed on a statement (stored per document at indexing).
+
+Hybrid search, labelled page:
+
+| Question set | No statement ranking | Recall@10 now | Recall@5 now | MRR now |
+|---|---|---|---|---|
+| Original 56 (tuning) | 0.839 | 0.982 | 0.946 | 0.756 |
+| First held-back 24 (now tuning) | 0.667 | 0.917 | 0.833 | 0.563 |
+| Second unseen 22 (`holdout2_set.jsonl`) | 0.818 | **0.909** (20/22) | 0.864 | 0.652 |
+
+- Recall@10 >= 0.90: met on the second unseen set, by one question's margin. One more miss would be 0.864.
+- The line-item change raised the first held-back set from 0.875 to 0.917 and made **no difference** on the second unseen set.
+- Unseen misses, not tuned against: software packages cost (page 287), sports properties partnership (page 88).
+- Tried and not adopted: fusing the reranker with hybrid (mixed, +0.7 s), page-level score pooling (worse on the original set).
+- Question sets were written by Claude, who knew the report; they are unused for tuning, not independent.

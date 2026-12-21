@@ -76,9 +76,10 @@ def test_values_are_quoted_or_derived_from_quoted_figures(pages):
             assert abs(result - expected) <= Decimal("0.05"), f'{item["id"]}: {result}'
 
 
-def test_held_back_quotes_are_on_the_named_pages(pages):
+@pytest.mark.parametrize("name", ["holdout_set.jsonl", "holdout2_set.jsonl"])
+def test_held_back_quotes_are_on_the_named_pages(pages, name):
     """The held-back questions are scored only; never tune search against them."""
-    path = GOLDEN.with_name("holdout_set.jsonl")
+    path = GOLDEN.with_name(name)
     held = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     assert not {item["question"] for item in held} & {item["question"] for item in load()}
     for item in held:

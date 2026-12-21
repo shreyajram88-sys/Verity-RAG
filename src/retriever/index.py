@@ -15,9 +15,9 @@ from pathlib import Path
 
 from qdrant_client import QdrantClient, models
 
-from src.retriever.statements import is_statement, wanted_bases
+from src.retriever.statements import is_statement, line_item, wanted_bases
 
-_INDEX_VERSION = b"2"  # change when the stored payload changes, to force a re-index
+_INDEX_VERSION = b"3"  # change when the stored payload changes, to force a re-index
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS cells (
     basis TEXT, section TEXT, row TEXT, "column" TEXT, value TEXT, number TEXT, unit TEXT,
     reliable INTEGER, verified INTEGER);
 CREATE INDEX IF NOT EXISTS cells_by_page ON cells (document_id, page);
+CREATE TABLE IF NOT EXISTS line_items (document_id TEXT NOT NULL, item TEXT NOT NULL);
 """
 _CELL_FIELDS = ("document_id", "page", "printed_page", "table_id", "basis", "section", "row",
                 "column", "value", "number", "unit", "reliable", "verified")
@@ -109,16 +110,21 @@ class Index:
             self.client.upsert(self.collection, points=points[start:start + 128])
 
         cells = _read(Path(folder) / "cells.jsonl")
-        self._activate(document_id, version, name, len(chunks), cells)
+        pages = {c["page"] for c in chunks if is_statement(c)}
+        items = {item for c in cells if c["page"] in pages and (item := line_item(c["row"]))}
+        self._activate(document_id, version, name, len(chunks), cells, items)
         self._remove_points(document_id, keep=version)
         return Added(document_id, version, len(chunks), skipped=False)
 
     def _activate(self, document_id: str, version: str, name: str, count: int,
-                  cells: list[dict]) -> None:
+                  cells: list[dict], line_items: set[str]) -> None:
         columns = ", ".join(f'"{f}"' for f in _CELL_FIELDS)
         marks = ", ".join("?" * len(_CELL_FIELDS))
         with self.db:  # one transaction
             self.db.execute("DELETE FROM cells WHERE document_id = ?", (document_id,))
+            self.db.execute("DELETE FROM line_items WHERE document_id = ?", (document_id,))
+            self.db.executemany("INSERT INTO line_items VALUES (?, ?)",
+                                [(document_id, item) for item in sorted(line_items)])
             self.db.execute("INSERT OR REPLACE INTO documents VALUES (?, ?, ?, ?)",
                             (document_id, version, name, count))
             self.db.executemany(f"INSERT INTO cells ({columns}) VALUES ({marks})",
@@ -134,6 +140,7 @@ class Index:
         with self.db:
             self.db.execute("DELETE FROM cells WHERE document_id = ?", (document_id,))
             self.db.execute("DELETE FROM documents WHERE document_id = ?", (document_id,))
+            self.db.execute("DELETE FROM line_items WHERE document_id = ?", (document_id,))
         self._remove_points(document_id, keep=None)
 
     def cells(self, document_id: str, page: int | None = None) -> list[dict]:
@@ -144,6 +151,12 @@ class Index:
         rows = self.db.execute(query, values)
         names = [column[0] for column in rows.description]
         return [dict(zip(names, row)) for row in rows]
+
+    def bases(self, question: str, documents: list[str] | None = None) -> list[str]:
+        """Which primary statements (if any) should get extra weight for this question."""
+        rows = self.db.execute("SELECT document_id, item FROM line_items")
+        items = {item for d, item in rows if documents is None or d in documents}
+        return wanted_bases(question, items)
 
     def search(self, query: str, mode: str = "hybrid", limit: int = 10, candidates: int = 40,
                documents: list[str] | None = None) -> list[Hit]:
@@ -175,7 +188,7 @@ class Index:
             prefetch = [models.Prefetch(query=vector, using=using, filter=only_live,
                                         limit=max(wanted, candidates))
                         for vector, using in vectors]
-            bases = wanted_bases(query)
+            bases = self.bases(query, documents)
             if bases:  # primary statements compete in their own two rankings as well
                 statements = models.Filter(must=[
                     only_live,

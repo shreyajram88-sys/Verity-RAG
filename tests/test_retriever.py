@@ -161,3 +161,16 @@ def test_other_questions_get_no_statement_preference(index, tmp_path):
     index.add(statement_corpus(tmp_path / "a"), "r.pdf")
     found = [h.page for h in index.search("who grew", mode="hybrid", limit=3)]
     assert not {7, 8} & set(found)
+
+
+def test_naming_a_statement_line_item_counts_as_a_figure_question(index, tmp_path):
+    """"Property, plant and equipment" is in no keyword list, only on the statement itself."""
+    folder = statement_corpus(tmp_path / "a")
+    line = {**CELL, "page": 7, "row": "Property, plant and equipment"}
+    other = {**CELL, "page": 1, "row": "Attendance record"}
+    (folder / "cells.jsonl").write_text(
+        "".join(json.dumps({"document_id": "doc1", **c}) + "\n" for c in (line, other)))
+    index.add(folder, "r.pdf")
+    assert index.bases("How much property, plant and equipment was there?") == ["consolidated"]
+    assert index.bases("standalone property plant and equipment") == ["standalone"]
+    assert index.bases("What is the attendance record?") == []
