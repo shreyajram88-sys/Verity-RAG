@@ -107,6 +107,27 @@ def test_same_period_columns_on_the_next_page_keep_the_unit(tmp_path, period, un
     assert units == {unit}
 
 
+def test_table_chunks_carry_the_page_title(tmp_path):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((60, 50), "Consolidated Balance Sheet", fontsize=22)
+    page.insert_text((60, 76), "Amounts are stated as at the end of each year shown below.",
+                     fontsize=9)
+    for r, row in enumerate([("Particulars", "2026", "2025"), ("Goodwill", "12,117", "10,106"),
+                             ("Loans", "234", "249")]):
+        for c, value in enumerate(row):
+            cell = pymupdf.Rect(60 + c * 150, 90 + r * 24, 210 + c * 150, 114 + r * 24)
+            page.draw_rect(cell)
+            page.insert_text((cell.x0 + 6, cell.y1 - 8), value, fontsize=9)
+    pdf = tmp_path / "title.pdf"
+    doc.save(pdf)
+
+    report = ingest(pdf, tmp_path / "out")
+
+    tables = [c for c in read(report.folder, "chunks.jsonl") if c["type"] == "table"]
+    assert tables and all("Consolidated Balance Sheet" in c["text"] for c in tables)
+
+
 def read(folder, name):
     return [json.loads(line) for line in (folder / name).read_text(encoding="utf-8").splitlines()]
 

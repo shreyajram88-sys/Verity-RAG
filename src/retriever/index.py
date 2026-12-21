@@ -1,0 +1,196 @@
+"""Hybrid search over ingested documents.
+
+Qdrant holds one dense and one BM25 vector per chunk. SQLite records which
+version of each document is live, plus its table figures. A new version is
+written first, switched on in one transaction, and only then is the old one
+removed, so a search never sees half a document.
+"""
+
+import hashlib
+import json
+import sqlite3
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+from qdrant_client import QdrantClient, models
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS documents (
+    document_id TEXT PRIMARY KEY, version TEXT NOT NULL, name TEXT NOT NULL,
+    chunks INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS cells (
+    document_id TEXT NOT NULL, page INTEGER NOT NULL, printed_page INTEGER, table_id TEXT,
+    basis TEXT, section TEXT, row TEXT, "column" TEXT, value TEXT, number TEXT, unit TEXT,
+    reliable INTEGER, verified INTEGER);
+CREATE INDEX IF NOT EXISTS cells_by_page ON cells (document_id, page);
+"""
+_CELL_FIELDS = ("document_id", "page", "printed_page", "table_id", "basis", "section", "row",
+                "column", "value", "number", "unit", "reliable", "verified")
+
+
+@dataclass(frozen=True)
+class Added:
+    document_id: str
+    version: str
+    chunks: int
+    skipped: bool
+
+
+@dataclass(frozen=True)
+class Hit:
+    chunk_id: str
+    document_id: str
+    page: int
+    printed_page: int | None
+    type: str
+    basis: str | None
+    section: str | None
+    text: str
+    score: float
+
+
+def _match(key: str, value: str) -> models.FieldCondition:
+    return models.FieldCondition(key=key, match=models.MatchValue(value=value))
+
+
+def _read(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+class Index:
+    def __init__(self, client: QdrantClient, database: Path, encoder, reranker=None,
+                 collection: str = "chunks"):
+        self.client, self.encoder, self.reranker = client, encoder, reranker
+        self.collection = collection
+        Path(database).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(database)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.executescript(_SCHEMA)
+        if not client.collection_exists(collection):
+            client.create_collection(
+                collection,
+                vectors_config={"dense": models.VectorParams(
+                    size=encoder.size, distance=models.Distance.COSINE)},
+                sparse_vectors_config={"bm25": models.SparseVectorParams(
+                    modifier=models.Modifier.IDF)})
+
+    def close(self) -> None:
+        self.db.close()
+        self.client.close()
+
+    def _live(self) -> dict[str, str]:
+        return dict(self.db.execute("SELECT document_id, version FROM documents"))
+
+    def add(self, folder: Path, name: str) -> Added:
+        """Index one ingestion output folder. The same content is indexed only once."""
+        source = (Path(folder) / "chunks.jsonl").read_bytes()
+        chunks = _read(Path(folder) / "chunks.jsonl")
+        if not chunks:
+            raise ValueError("there is nothing to index")
+        document_id = chunks[0]["document_id"]
+        version = hashlib.sha256(source).hexdigest()[:12]
+        if self._live().get(document_id) == version:
+            return Added(document_id, version, len(chunks), skipped=True)
+
+        self._remove_points(document_id, keep=self._live().get(document_id))  # leftovers
+        texts = [c["text"] for c in chunks]
+        dense, sparse = self.encoder.dense(texts), self.encoder.sparse(texts)
+        points = [models.PointStruct(
+            id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{c['chunk_id']}@{version}")),
+            payload={**c, "version": version},
+            vector={"dense": d, "bm25": models.SparseVector(indices=s[0], values=s[1])},
+        ) for c, d, s in zip(chunks, dense, sparse)]
+        for start in range(0, len(points), 128):
+            self.client.upsert(self.collection, points=points[start:start + 128])
+
+        cells = _read(Path(folder) / "cells.jsonl")
+        self._activate(document_id, version, name, len(chunks), cells)
+        self._remove_points(document_id, keep=version)
+        return Added(document_id, version, len(chunks), skipped=False)
+
+    def _activate(self, document_id: str, version: str, name: str, count: int,
+                  cells: list[dict]) -> None:
+        columns = ", ".join(f'"{f}"' for f in _CELL_FIELDS)
+        marks = ", ".join("?" * len(_CELL_FIELDS))
+        with self.db:  # one transaction
+            self.db.execute("DELETE FROM cells WHERE document_id = ?", (document_id,))
+            self.db.execute("INSERT OR REPLACE INTO documents VALUES (?, ?, ?, ?)",
+                            (document_id, version, name, count))
+            self.db.executemany(f"INSERT INTO cells ({columns}) VALUES ({marks})",
+                                [tuple(c.get(f) for f in _CELL_FIELDS) for c in cells])
+
+    def _remove_points(self, document_id: str, keep: str | None) -> None:
+        self.client.delete(self.collection, points_selector=models.FilterSelector(
+            filter=models.Filter(
+                must=[_match("document_id", document_id)],
+                must_not=[_match("version", keep)] if keep else None)))
+
+    def delete(self, document_id: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM cells WHERE document_id = ?", (document_id,))
+            self.db.execute("DELETE FROM documents WHERE document_id = ?", (document_id,))
+        self._remove_points(document_id, keep=None)
+
+    def cells(self, document_id: str, page: int | None = None) -> list[dict]:
+        query = "SELECT * FROM cells WHERE document_id = ?"
+        values: list = [document_id]
+        if page is not None:
+            query, values = query + " AND page = ?", [*values, page]
+        rows = self.db.execute(query, values)
+        names = [column[0] for column in rows.description]
+        return [dict(zip(names, row)) for row in rows]
+
+    def search(self, query: str, mode: str = "hybrid", limit: int = 10, candidates: int = 40,
+               documents: list[str] | None = None) -> list[Hit]:
+        """`mode` is dense, sparse, hybrid (RRF) or rerank (hybrid, then cross-encoder)."""
+        if mode not in ("dense", "sparse", "hybrid", "rerank"):
+            raise ValueError(f"unknown search mode: {mode}")
+        live = {d: v for d, v in self._live().items() if documents is None or d in documents}
+        if not live or not query.strip():
+            return []
+        only_live = models.Filter(should=[
+            models.Filter(must=[_match("document_id", d), _match("version", v)])
+            for d, v in live.items()])
+        wanted = max(limit, candidates) if mode == "rerank" else limit
+
+        def dense():
+            return self.encoder.dense([query], query=True)[0]
+
+        def sparse():
+            indices, values = self.encoder.sparse([query], query=True)[0]
+            return models.SparseVector(indices=indices, values=values)
+
+        if mode in ("dense", "sparse"):
+            result = self.client.query_points(
+                self.collection, query=dense() if mode == "dense" else sparse(),
+                using="dense" if mode == "dense" else "bm25",
+                query_filter=only_live, limit=wanted)
+        else:
+            result = self.client.query_points(
+                self.collection,
+                prefetch=[models.Prefetch(query=vector, using=using, filter=only_live,
+                                          limit=max(wanted, candidates))
+                          for vector, using in ((dense(), "dense"), (sparse(), "bm25"))],
+                query=models.FusionQuery(fusion=models.Fusion.RRF), limit=wanted)
+
+        fields = ("chunk_id", "document_id", "page", "printed_page", "type", "basis",
+                  "section", "text")
+        hits = [Hit(**{f: p.payload[f] for f in fields}, score=p.score) for p in result.points]
+        if mode == "rerank" and self.reranker and hits:
+            scores = self.reranker.scores(query, [h.text for h in hits])
+            hits = sorted((Hit(**{**h.__dict__, "score": s}) for h, s in zip(hits, scores)),
+                          key=lambda h: h.score, reverse=True)
+        return hits[:limit]
+
+
+def open_index(rerank: bool = True) -> Index:
+    """The index described by the application settings."""
+    from src.config import get_settings
+    from src.retriever.encoders import LocalEncoder, LocalReranker
+
+    settings = get_settings()
+    client = (QdrantClient(url=settings.qdrant_url) if settings.qdrant_mode == "server"
+              else QdrantClient(path=str(settings.qdrant_path)))
+    return Index(client, settings.database_path, LocalEncoder(settings.embedding_model),
+                 LocalReranker(settings.reranker_model) if rerank else None)

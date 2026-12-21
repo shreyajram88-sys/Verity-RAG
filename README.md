@@ -2,7 +2,7 @@
 
 A local, zero-cost question-answering application for financial and technical PDFs, with page citations.
 
-**Current stage: Phase 2 (ingestion) built; tables scored 80% on the latest random sample, below the 90% target** (see `PROJECT_STATUS.md`). Retrieval, answering, API and UI are not built yet. The plan is in [docs/REVISED_PLAN.md](docs/REVISED_PLAN.md); it supersedes the older files in `docs/`.
+**Current stage: Phase 2 (ingestion) built; tables scored 80% on the latest random sample, below the 90% target** (see `PROJECT_STATUS.md`). Search (Phase 3) is built. Answering, API and UI are not built yet. The plan is in [docs/REVISED_PLAN.md](docs/REVISED_PLAN.md); it supersedes the older files in `docs/`.
 
 ## Rules
 
@@ -38,6 +38,16 @@ Run from the project root. Python 3.13 and [Ollama](https://ollama.com) with `qw
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.check_tables
+```
+
+## Index and compare search
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.index_report
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.eval_retrieval
 ```
 
 ## Configuration

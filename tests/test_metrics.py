@@ -8,6 +8,7 @@ from src.eval.metrics import (
     abstention_scores,
     cell_matches,
     citation_page_scores,
+    grouped_recall_at_k,
     ndcg_at_k,
     recall_at_k,
     reciprocal_rank,
@@ -21,6 +22,13 @@ RELEVANT = {12, 40}
 @pytest.mark.parametrize("k, expected", [(1, 0.0), (2, 0.5), (4, 1.0)])
 def test_recall_at_k(k, expected):
     assert recall_at_k(RANKED, RELEVANT, k) == expected
+
+
+def test_grouped_recall_accepts_any_page_that_states_the_fact():
+    groups = [{287, 77}, {355}]
+    assert grouped_recall_at_k([77, 12, 355], groups, 1) == 0.5
+    assert grouped_recall_at_k([77, 12, 355], groups, 3) == 1.0
+    assert grouped_recall_at_k([12], groups, 3) == 0.0
 
 
 def test_reciprocal_rank_uses_first_relevant_result():

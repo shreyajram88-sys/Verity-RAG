@@ -23,7 +23,7 @@ from src.ingestion.text import MONEY, clean, find_unit
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = 7
+PIPELINE_VERSION = 8
 MAX_TOKENS = 480  # the embedding model reads 512
 MAX_BYTES = 100 * 1024 * 1024
 MIN_COVERAGE = 0.6  # below this share of page words, keep the raw text layer too
@@ -121,6 +121,20 @@ def _run_on_unit(pdf: pymupdf.Document, index: int, header: list[str]) -> str | 
     return None
 
 
+def _page_title(page: pymupdf.Page) -> str | None:
+    """The page's heading in display type, e.g. "Consolidated Balance Sheet"."""
+    spans = [span for block in page.get_text("dict")["blocks"]
+             for line in block.get("lines", []) for span in line["spans"]
+             if any(ch.isalpha() for ch in span["text"])]
+    if not spans:
+        return None
+    largest = max(span["size"] for span in spans)
+    body = sorted(span["size"] for span in spans)[len(spans) // 2]
+    if largest < 1.5 * body:
+        return None
+    return clean(" ".join(s["text"] for s in spans if s["size"] >= largest - 0.5))[:100]
+
+
 def _words(text: str) -> set[str]:
     return set(re.findall(r"\w{3,}", text.lower()))
 
@@ -194,7 +208,8 @@ def _build_page(info: dict, items: list, document, page: pymupdf.Page, context: 
     section, basis = context
     number, count = info["page"], _token_counter()
     source = "ocr" if info["needs_ocr"] else "text_layer"
-    label = " | ".join(filter(None, [basis and basis.title(), section]))
+    title = _page_title(page)
+    label = " | ".join(dict.fromkeys(filter(None, [basis and basis.title(), section, title])))
     page_unit = _page_unit(page.parent, page.number)
     chunks, cells, figures, warnings, texts, seen = [], [], [], [], [], []
     nearest_unit = None

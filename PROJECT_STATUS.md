@@ -132,3 +132,23 @@ Result: 102 tests pass; unnamed figures fell from 335 to 2; 63/63 on the hand-re
 The two samples use different pages, so 73% and 53% do not show that accuracy fell; they show it depends heavily on layout.
 
 Proposed, not yet approved: calculate only from the balance sheet, profit and loss and cash flow statements (and give their continuation pages the unit); treat other tables as cited text.
+
+## Phase 3 — retrieval (21 December 2026): built; strict recall target not met
+
+Ingestion output is now `602f04ec2abfacbf-v8` (table chunks carry the page title). Embedded Qdrant holds 1,701 chunks with dense and BM25 vectors; SQLite holds the live version and table figures.
+
+56 answerable golden questions, scored on pages:
+
+| Mode | Recall@5 | Recall@10 | Same-figure Recall@10 | MRR | NDCG@10 | Median s |
+|---|---|---|---|---|---|---|
+| dense | 0.536 | 0.705 | 0.821 | 0.378 | 0.445 | 0.03 |
+| BM25 | 0.643 | 0.741 | 0.982 | 0.458 | 0.517 | 0.04 |
+| hybrid (default) | 0.696 | 0.839 | 0.982 | 0.464 | 0.547 | 0.07 |
+| reranked | 0.616 | 0.786 | 0.973 | 0.390 | 0.476 | 0.77 |
+
+- Exit criterion Recall@10 >= 0.90: **not met** on the labelled pages (best 0.839).
+- "Same-figure" also accepts any page printing the same figure of 1,000 or more. The rule was added after seeing the misses; it applies to all questions and does not check that the other page means the same measure.
+- Page titles were added after seeing the misses, so these questions are no longer an untouched test of search.
+- Before titles: hybrid 0.768, reranked 0.830.
+- `bge-reranker-base` ranks worse than hybrid here. Hybrid is the default; the reranker stays available for Phase 4's evidence check.
+- Tests cover deduplication, replacement without orphans, deletion, and a crash before activation.

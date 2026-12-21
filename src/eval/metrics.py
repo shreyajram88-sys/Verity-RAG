@@ -26,6 +26,13 @@ def recall_at_k(ranked: Sequence[int], relevant: Collection[int], k: int) -> flo
     return len(set(_unique(ranked)[:k]) & set(relevant)) / len(set(relevant))
 
 
+def grouped_recall_at_k(ranked: Sequence[int], groups: Sequence[Collection[int]], k: int) -> float:
+    """Share of facts found, where each fact may be stated on any page of its group."""
+    _require(groups)
+    top = set(_unique(ranked)[:k])
+    return sum(bool(top & set(group)) for group in groups) / len(groups)
+
+
 def reciprocal_rank(ranked: Sequence[int], relevant: Collection[int]) -> float:
     for rank, page in enumerate(_unique(ranked), 1):
         if page in relevant:
