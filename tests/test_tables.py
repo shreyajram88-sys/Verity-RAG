@@ -166,6 +166,40 @@ def test_an_empty_value_column_marks_the_table_unreliable():
     assert all(c.reliable for c in aligned)
 
 
+def test_look_alike_rows_are_told_apart_by_their_text_columns():
+    header = ["Statute", "Forum", "Period", "Amount ₹ crore"]
+    rows = [["Finance Act", "High Court", "2008-09", "2"],
+            ["Finance Act", "Appellate Tribunal", "2012-13", "267"],
+            ["Customs Act", "Special Officer", "2008-09", "5"]]
+    assert [c.row for c in extract_cells(header, rows, None)] == [
+        "Finance Act, High Court, 2008-09", "Finance Act, Appellate Tribunal, 2012-13",
+        "Customs Act"]
+
+
+def test_totals_and_balances_do_not_inherit_a_heading():
+    header = ["Particulars", "2026"]
+    rows = [["Transferred from reserve", ""], ["Balance as at March 31", "96"],
+            ["With treatment", ""], ["Total water discharged", "55"]]
+    assert [c.section for c in extract_cells(header, rows, None)] == ["", ""]
+
+
+def test_a_heading_indented_deeper_than_a_row_is_not_its_parent():
+    header = ["Parameter", "2026"]
+    rows = [["Discharge", ""], ["With treatment", ""], ["Others", "7"]]
+    styles = [(1, 80), (2, 110), (2, 80)]
+    assert [c.section for c in extract_cells(header, rows, None, styles)] == ["Discharge"]
+
+
+@pytest.mark.parametrize("text, unit", [
+    ("Total volume of water consumption (in kilolitres)", "kilolitres"),
+    ("Energy consumed (In GJ)", "GJ"),
+    ("Experience (in years)", None),
+    ("In ₹ crore", "crore"),
+])
+def test_physical_units(text, unit):
+    assert find_unit(text) == unit
+
+
 def words(text):
     return len(text.split())
 

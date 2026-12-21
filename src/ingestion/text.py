@@ -22,7 +22,13 @@ def clean(text: str) -> str:
     return " ".join(text.replace("`", "₹").split())
 
 
+_PHYSICAL = re.compile(
+    r"\(\s*in\s+(kilolitres|metric tonnes|tonnes|MWh|MWp|GJ|tCO2e)\s*\)", re.IGNORECASE)
+
+
 def find_unit(text: str) -> str | None:
+    if physical := _PHYSICAL.search(text):
+        return physical[1]
     for pattern, unit in _UNITS:
         if re.search(pattern, text, re.IGNORECASE):
             return unit

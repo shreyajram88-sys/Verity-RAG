@@ -6,6 +6,7 @@ A figure counts only if page, row, column, value and unit all match.
 """
 
 import json
+import sys
 
 from src.config import PROJECT_ROOT, get_settings
 
@@ -17,14 +18,18 @@ def read(path):
 
 
 def matches(expected: dict, cell: dict) -> bool:
+    rows = expected["row"] if isinstance(expected["row"], list) else [expected["row"]]
+    heading = expected.get("no_section")
     return (cell["page"] == expected["page"]
             and cell["value"] == expected["value"]
-            and expected["row"].lower() in cell["row"].lower()
+            and all(part.lower() in cell["row"].lower() for part in rows)
+            and not (heading and heading.lower() in cell["section"].lower())
             and expected["column"].lower() in cell["column"].lower()
             and (expected["unit"] is None or cell["unit"] == expected["unit"]))
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
     runs = sorted(get_settings().processed_dir.glob("*/cells.jsonl"), key=lambda p: p.stat().st_mtime)
     if not runs:
         print("No ingested document found.")

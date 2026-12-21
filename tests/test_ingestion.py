@@ -83,6 +83,30 @@ def test_continued_statement_keeps_its_unit(tmp_path, marker, unit):
     assert units == {unit}
 
 
+@pytest.mark.parametrize("period, unit", [
+    ("As at March 31,", "crore"), ("Reserves and surplus", "crore"), ("Holdings", None)])
+def test_same_period_columns_on_the_next_page_keep_the_unit(tmp_path, period, unit):
+    """A statement can run on without repeating its unit or saying "(contd.)"."""
+    doc = pymupdf.open()
+    for number, title in enumerate(["As at March 31, (In ` crore)", period]):
+        page = doc.new_page()
+        page.insert_text((60, 60), title, fontsize=14)
+        for r, row in enumerate([("Particulars", f"{period} 2026", f"{period} 2025"),
+                                 (f"Line {number}", "52,322", "42,850"),
+                                 (f"Other {number}", "10,348", "9,850")]):
+            for c, value in enumerate(row):
+                cell = pymupdf.Rect(60 + c * 160, 80 + r * 24, 220 + c * 160, 104 + r * 24)
+                page.draw_rect(cell)
+                page.insert_text((cell.x0 + 6, cell.y1 - 8), value, fontsize=9)
+    pdf = tmp_path / "run_on.pdf"
+    doc.save(pdf)
+
+    report = ingest(pdf, tmp_path / "out", batch_size=1)
+
+    units = {c["unit"] for c in read(report.folder, "cells.jsonl") if c["page"] == 2}
+    assert units == {unit}
+
+
 def read(folder, name):
     return [json.loads(line) for line in (folder / name).read_text(encoding="utf-8").splitlines()]
 

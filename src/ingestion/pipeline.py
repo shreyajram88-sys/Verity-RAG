@@ -23,7 +23,7 @@ from src.ingestion.text import MONEY, clean, find_unit
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = 5
+PIPELINE_VERSION = 7
 MAX_TOKENS = 480  # the embedding model reads 512
 MAX_BYTES = 100 * 1024 * 1024
 MIN_COVERAGE = 0.6  # below this share of page words, keep the raw text layer too
@@ -99,6 +99,25 @@ def _page_unit(pdf: pymupdf.Document, index: int) -> str | None:
         if "(contd" not in text.lower():
             return None
         index -= 1
+    return None
+
+
+# Column headings that show a financial statement: period columns, or the equity columns.
+_PERIOD = re.compile(r"(?:year ended|as at) march 31|reserves and surplus", re.IGNORECASE)
+
+
+def _run_on_unit(pdf: pymupdf.Document, index: int, header: list[str]) -> str | None:
+    """A statement that runs on repeats its period columns but not always its unit."""
+    period = _PERIOD.search(" ".join(header))
+    if not period:
+        return None
+    for previous in range(index - 1, max(index - 7, -1), -1):
+        text = clean(pdf[previous].get_text())
+        if period[0].lower() not in text.lower():
+            return None
+        found = [unit for unit in MONEY if unit == find_unit(text)]
+        if found:
+            return found[0]
     return None
 
 
@@ -201,7 +220,8 @@ def _build_page(info: dict, items: list, document, page: pymupdf.Page, context: 
                 continue
             flush()
             unit = find_unit(" ".join(header))
-            unit = unit if unit in MONEY else nearest_unit or page_unit
+            unit = (unit if unit in MONEY else
+                    nearest_unit or page_unit or _run_on_unit(page.parent, page.number, header))
             table_id = f"p{number}-t{len(seen) + 1}"
             seen.append(" ".join(header + [value for row in rows for value in row]))
             styles = _row_styles(item, page, len(rows))

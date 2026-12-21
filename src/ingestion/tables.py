@@ -14,6 +14,8 @@ Style = tuple[int, int] | None
 
 _SERIAL = re.compile(r"(?:s|sl|sr)\.?\s*no\.?|#", re.IGNORECASE)
 _MARKER = re.compile(r"\(\d{1,2}\)")  # a footnote number standing alone
+# A total names itself; the heading printed above it may belong to an earlier group.
+_OWN_HEADING = re.compile(r"(?:total\s+\w|balance as at)", re.IGNORECASE)
 _COUNTS = ("shares used", "number of", "no. of", "(in shares)", "(in years)")
 
 
@@ -86,7 +88,24 @@ def _row_labels(header: list[str], rows: list[list[str]]) -> tuple[list[str], se
             labels[index] = f"{labels[index - 1]} (prior year)"
         elif any(i < index for i in named):
             labels[index] = "Subtotal"
-    return labels, set(range(width))
+    return _tell_apart(header, rows, labels, width), set(range(width))
+
+
+def _tell_apart(header: list[str], rows: list[list[str]], labels: list[str],
+                width: int) -> list[str]:
+    """Extend names shared by several rows with what their other text columns say."""
+    text_columns = []
+    for i in range(width, len(header)):
+        column = [row[i] for row in rows if not is_section(row)]
+        if (header[i] and not header[i].lower().startswith(("note", "remark", "unit"))
+                and any(any(ch.isalnum() for ch in c) for c in column)
+                and all(parse_number(c) is None for c in column)):
+            text_columns.append(i)
+    seen = [label for label, row in zip(labels, rows) if label and not is_section(row)]
+    repeated = {label for label in seen if seen.count(label) > 1}
+    return [", ".join(dict.fromkeys([label, *(row[i] for i in text_columns if row[i])]))
+            if label in repeated else label
+            for label, row in zip(labels, rows)]
 
 
 def _headings(rows: list[list[str]], styles: list[Style] | None) -> list[str]:
@@ -108,6 +127,12 @@ def _headings(rows: list[list[str]], styles: list[Style] | None) -> list[str]:
             had_data = False
         else:
             had_data = True
+            style = styles[index] if styles else None
+            # A heading printed deeper than this row cannot be its parent.
+            while style and stack and stack[-1][0] and stack[-1][0] > style:
+                stack.pop()
+            if _OWN_HEADING.match(row[0]):
+                stack = []
         paths.append(" > ".join(title for _, title in stack))
     return paths
 
