@@ -145,6 +145,10 @@ class Index:
                 must=[_match("document_id", document_id)],
                 must_not=[_match("version", keep)] if keep else None)))
 
+    def documents(self) -> list[dict]:
+        rows = self.db.execute("SELECT document_id, name, chunks FROM documents ORDER BY name")
+        return [{"document_id": d, "name": n, "chunks": c} for d, n, c in rows]
+
     def delete(self, document_id: str) -> None:
         with self.db:
             self.db.execute("DELETE FROM cells WHERE document_id = ?", (document_id,))

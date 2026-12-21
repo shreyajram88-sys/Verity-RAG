@@ -227,3 +227,19 @@ Added: figures and changes computed from other tables (retrieved pages first; el
 - Still declined: Manufacturing revenue increase, fall in dividend payments (wording differs from the statement line), water-discharge growth, Financial Services segment revenue, interim dividend difference, North America share.
 - Still partial: the buyback cost gives only the figure excluding transaction costs.
 - Median 2 s per question (was 1.8).
+
+## Phase 5 — API and worker (21 December 2026): built; exit criteria met
+
+Code: `src/api/` (app, jobs, worker). Run with `python -m src.api` (127.0.0.1:8000).
+
+- The worker process only parses; the API process is the only one that writes the embedded index, on one engine thread.
+- Job states: queued, parsing, parsed, indexing, ready, failed. Three attempts; an unreadable file is not retried.
+- Limits: 100 MB, 1000 pages, 5 waiting documents, 8 waiting questions (429). Encrypted, corrupt and non-PDF files are refused.
+- Only local Host and Origin headers are accepted. There is no login: anyone using this machine can reach it.
+- Answers are generated, checked, then sent one sentence per event. Tokens are not streamed.
+
+Verified live (41-page slice of the report): upload returned in 0.02 s; a question was answered in 1.7 s during parsing; the worker was killed, restarted by the API, finished 41/41 and reused the completed batch; delete worked; no processes were left running.
+
+Exit criteria (upload under 2 s, killed worker resumes, chat works during ingestion): met.
+
+Not covered: load testing and structured logs (Phase 7). A question waits while a parsed document is being indexed (about 16 s for the full report).
