@@ -72,6 +72,14 @@ Ollama must be running. The API listens on this machine only, and starts the ing
 
 Then open http://127.0.0.1:8000 to upload PDFs and ask questions. Endpoints (listed at `/docs`): `GET /health`, `POST /documents`, `GET /documents`, `DELETE /documents/{id}`, `GET /documents/{id}/pages/{n}.png` and `POST /chat` (server-sent events).
 
+## Browser tests
+
+`python -m pytest` includes workflow tests in your installed Microsoft Edge, using stand-in models. To also run the real server and models (Ollama running, about a minute):
+
+```powershell
+$env:VERITY_E2E="1"; .\.venv\Scripts\python.exe -m pytest tests/test_e2e.py
+```
+
 ## Configuration
 
 Defaults work without a `.env` file. See [.env.example](.env.example) for the settings. Uploads, processed files, vectors and the database go to `C:\verity-data`, outside OneDrive.

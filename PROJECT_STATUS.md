@@ -251,3 +251,7 @@ Not covered: load testing and structured logs (Phase 7). A question waits while 
 Checked in the app's browser pane: the report listed as ready; a cited answer; the cited page image opening beside it; uploading a 3-page PDF to ready; declining an unanswerable question using only the ticked document; a non-PDF refused with a message; two-click delete. Narrow and wide layouts. Drag-and-drop was not exercised.
 
 The plan's end-to-end test in Edge is **not written**: it needs the Playwright package, which was not installed.
+
+## Phase 6 browser tests (21 December 2026): added; this completes Phase 6
+
+`tests/test_e2e.py` with Playwright 1.64.1 driving the installed Edge. Six workflow tests with stand-in models (upload, cited answer, page image, delete, abstention with a ticked document, non-PDF, drag-and-drop, focus kept during status checks, narrow layout) and one full test with the real server, worker and models (`VERITY_E2E=1`). All 7 passed twice; no Code Integrity blocks. This replaces the "not written" note above.

@@ -1,0 +1,253 @@
+"""The whole workflow in the installed Microsoft Edge. No browser is downloaded.
+
+The first tests use stand-ins for the models and run with the normal suite. The
+last runs the real server, worker and models; it takes about a minute:
+
+    $env:VERITY_E2E="1"; .\\.venv\\Scripts\\python.exe -m pytest tests/test_e2e.py
+
+Every test uses a temporary data folder.
+"""
+
+import base64
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from types import SimpleNamespace
+
+import httpx
+import pytest
+import uvicorn
+
+from src.agent.answer import Answer
+from src.agent.verify import Evidence, Sentence
+from src.api import worker
+from src.api.app import create_app
+from src.api.jobs import JobStore
+from src.config import PROJECT_ROOT, Settings
+from tests.test_api import FakeAnswerer, pdf_bytes
+
+playwright = pytest.importorskip("playwright.sync_api")
+expect = playwright.expect
+HOSTILE = '<img src=x onerror="window.pwned=1">'
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright.sync_playwright() as driver:
+        try:
+            edge = driver.chromium.launch(channel="msedge")
+        except playwright.Error as error:
+            pytest.skip(f"Microsoft Edge could not be started: {error}")
+        yield edge
+        edge.close()
+
+
+@pytest.fixture
+def page(browser):
+    context = browser.new_context()
+    opened = context.new_page()
+    problems = []
+    opened.on("pageerror", lambda error: problems.append(str(error)))
+    yield opened
+    context.close()
+    assert not problems, problems
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class Answerer(FakeAnswerer):
+    """Cites page 1 of the chosen (or only) document, and records what was asked."""
+
+    def __init__(self):
+        super().__init__()
+        self.asked = []
+
+    def answer(self, question, documents=None):
+        self.asked.append((question, documents))
+        document = (documents or list(self.index.added))[0]
+        source = Evidence("E1", 1, 31, "text", document)
+        if "unknown" in question:
+            return Answer(question, [], [source], True, "the report does not appear to say")
+        return Answer(question, [Sentence(f"Revenue was 5 crore {HOSTILE} [E1].", ("E1",))],
+                      [source], False)
+
+
+@pytest.fixture
+def site(tmp_path):
+    """The real API and page; parsing and answering are stand-ins."""
+    settings = Settings(_env_file=None, data_dir=tmp_path)
+    answerer, stop, port = Answerer(), threading.Event(), free_port()
+    app = create_app(settings, lambda: answerer, start_worker=False, poll_seconds=0.05)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+
+    def parse():
+        store = JobStore(settings.data_dir / "jobs.db")
+        while not stop.is_set():
+            job = next((j for j in store.all() if j.status == "queued"), None)
+            if job:
+                time.sleep(0.5)  # long enough for the page to show the waiting state
+                worker.process_one(store, settings, ingest=lambda path, root, progress:
+                                   SimpleNamespace(folder=root / f"{job.document_id}-v1",
+                                                   failed_pages=[], pages=1))
+            time.sleep(0.1)
+
+    threads = [threading.Thread(target=server.run), threading.Thread(target=parse)]
+    for thread in threads:
+        thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    yield SimpleNamespace(url=f"http://127.0.0.1:{port}", answerer=answerer)
+    stop.set()
+    server.should_exit = True
+    for thread in threads:
+        thread.join(10)
+
+
+def add(page, name, content):
+    page.locator("#file").set_input_files(
+        {"name": name, "mimeType": "application/pdf", "buffer": content})
+
+
+def row(page, name):
+    return page.locator("#documents li").filter(has_text=name)
+
+
+def ask(page, question):
+    page.get_by_label("Your question").fill(question)
+    page.get_by_role("button", name="Ask").click()
+
+
+def expect_page_image(page):
+    """Poll from outside the page: its security policy forbids in-page string evaluation."""
+    for _ in range(100):
+        if page.locator("#viewer-image").evaluate("image => image.naturalWidth") > 0:
+            return
+        time.sleep(0.1)
+    pytest.fail("the cited page image did not load")
+
+
+def test_upload_ask_open_the_cited_page_and_delete(page, site):
+    page.goto(site.url)
+    add(page, "report.pdf", pdf_bytes())
+    expect(row(page, "report.pdf")).to_contain_text("Ready", timeout=15000)
+
+    ask(page, "What was revenue?")
+    answer = page.locator(".answer")
+    expect(answer).to_contain_text("Revenue was 5 crore")
+    # Text from documents and the model is shown, never run.
+    expect(answer).to_contain_text(HOSTILE)
+    assert answer.locator("img").count() == 0 and page.evaluate("window.pwned") is None
+
+    page.get_by_role("button", name="E1 · page 31").click()
+    expect(page.locator("#viewer-title")).to_have_text("Page 31 (PDF page 1)")
+    expect_page_image(page)
+    assert page.get_by_role("link", name="Open full size").get_attribute("href").endswith("1.png")
+    page.get_by_role("button", name="Close").click()
+    expect(page.locator("#viewer")).to_be_hidden()
+
+    row(page, "report.pdf").get_by_role("button").click()  # first click only arms it
+    expect(row(page, "report.pdf")).to_contain_text("Confirm delete")
+    row(page, "report.pdf").get_by_role("button").click()
+    expect(page.locator("#documents li")).to_have_count(0)
+
+
+def test_abstaining_and_searching_only_the_ticked_document(page, site):
+    page.goto(site.url)
+    for name, text in (("first.pdf", "one"), ("second.pdf", "two")):
+        add(page, name, pdf_bytes(text=text))
+        expect(row(page, name)).to_contain_text("Ready", timeout=15000)
+
+    row(page, "second.pdf").get_by_role("checkbox").check()
+    ask(page, "something unknown")
+
+    expect(page.locator(".answer")).to_contain_text("Not answered")
+    expect(page.locator(".answer")).to_contain_text("Closest pages:")
+    [(_, documents)] = site.answerer.asked
+    assert len(documents) == 1
+
+
+def test_a_file_that_is_not_a_pdf_is_explained(page, site):
+    page.goto(site.url)
+    add(page, "notes.pdf", b"just text")
+    expect(page.locator("#upload-message")).to_have_text("Not added: only PDF files are accepted")
+    expect(page.locator("#documents li")).to_have_count(0)
+
+
+def test_a_dropped_file_is_uploaded(page, site):
+    page.goto(site.url)
+    page.evaluate("""(data) => {
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([bytes], "dropped.pdf", {type: "application/pdf"}));
+        document.getElementById("drop").dispatchEvent(
+            new DragEvent("drop", {dataTransfer: transfer, bubbles: true, cancelable: true}));
+    }""", base64.b64encode(pdf_bytes()).decode())
+    expect(row(page, "dropped.pdf")).to_contain_text("Ready", timeout=15000)
+
+
+def test_status_checks_do_not_steal_focus(page, site):
+    page.clock.install()
+    page.goto(site.url)
+    add(page, "report.pdf", pdf_bytes())
+    for _ in range(30):
+        page.clock.run_for(1500)
+        if "Ready" in (page.locator("#documents").text_content() or ""):
+            break
+        time.sleep(0.2)
+    box = row(page, "report.pdf").get_by_role("checkbox")
+    box.focus()
+    page.clock.run_for(25000)  # two more status checks
+    expect(box).to_be_focused()
+
+
+def test_a_narrow_window_has_a_single_scrollbar(page, site):
+    page.set_viewport_size({"width": 500, "height": 600})
+    page.goto(site.url)
+    assert page.evaluate("""() => ["main", "#messages"].every((s) => {
+        const el = document.querySelector(s);
+        return el.scrollHeight <= el.clientHeight + 1;
+    })""")
+
+
+@pytest.mark.skipif(os.environ.get("VERITY_E2E") != "1", reason="set VERITY_E2E=1 to run")
+def test_the_real_system_end_to_end(page, tmp_path):
+    port = free_port()
+    environment = dict(os.environ, DATA_DIR=str(tmp_path), API_PORT=str(port), HF_HUB_OFFLINE="1")
+    log = (tmp_path / "server.log").open("w", encoding="utf-8")
+    server = subprocess.Popen([sys.executable, "-B", "-m", "src.api"], cwd=PROJECT_ROOT,
+                              env=environment, stdout=log, stderr=subprocess.STDOUT)
+    url = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(240):
+            try:
+                if httpx.get(url + "/health", timeout=2).json()["model_server"]:
+                    break
+            except httpx.HTTPError:
+                time.sleep(1)
+        else:
+            pytest.fail("the server did not start, or Ollama is not running")
+
+        page.goto(url)
+        content = pdf_bytes(text="Acme Limited revenue was 4,321 crore in fiscal 2026.")
+        add(page, "acme.pdf", content)
+        expect(row(page, "acme.pdf")).to_contain_text("Ready", timeout=180000)
+
+        ask(page, "What was Acme's revenue in fiscal 2026?")
+        expect(page.locator(".answer")).to_contain_text("4,321", timeout=180000)
+        page.locator(".chip").first.click()
+        expect_page_image(page)
+
+        row(page, "acme.pdf").get_by_role("button").click()
+        row(page, "acme.pdf").get_by_role("button").click()
+        expect(page.locator("#documents li")).to_have_count(0)
+    finally:
+        server.terminate()
+        server.wait(30)
+        log.close()

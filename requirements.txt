@@ -28,3 +28,4 @@ python-multipart==0.0.32
 
 # Tests
 pytest==9.2.0
+playwright==1.64.1  # drives the installed Microsoft Edge; no browser download
