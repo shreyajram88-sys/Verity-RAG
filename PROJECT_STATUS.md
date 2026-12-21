@@ -99,7 +99,7 @@ Limits:
 
 ## Phase 2 — ingestion (21 December 2026): built; accuracy criterion partly met
 
-Code: `src/ingestion/` (text, tables, chunking, pipeline). Output: `C:\verity-data\processed\602f04ec2abfacbf-v4`.
+Code: `src/ingestion/` (text, tables, chunking, pipeline). Output: `C:\verity-data\processed\602f04ec2abfacbf-v5`.
 
 Full report (383 pages): no failed pages; 382 parsed from the text layer, 1 by OCR (cover); 3 pages also kept as raw text (`layout_fallback`); 1,490 chunks (largest 480 tokens); 9,195 table figures, all present in the page text layer; 62 figures saved as uninterpreted images. About 5 minutes, peak 3.0 GB RAM and 1.3 GB VRAM. 96 tests pass.
 
@@ -116,3 +116,19 @@ Known limits:
 - 2,948 figures have no unit. Many are counts or pages that state none, but the share that is a missed unit is not measured.
 - Chunking is our own page-bounded packer, not Docling `HybridChunker` as the plan said, so that each chunk cites exactly one page and table chunks repeat their headers.
 - Table records are JSONL; loading them into SQLite belongs to Phase 3.
+
+## Phase 2 table fixes (21 December 2026, after the section above)
+
+Fixed, each with a test written first: two label columns, unlabelled subtotals, prior-year second lines, nested headings read from the page typography, share counts labelled as crore. A table with an empty value column is now marked `reliable: false` (20 figures, page 168).
+
+Result: 102 tests pass; unnamed figures fell from 335 to 2; 63/63 on the hand-read statement sample; 1,699 chunks, none over 480 tokens.
+
+**A second untouched random sample scored 16/30 (53%). The 90% criterion is not met for tables in general.** All 30 values were right. Faults, scored with the same rule as the 22/30 sample (a missing unit is accepted only when the page itself states none):
+- page 179: kilolitres not captured as a unit; a heading carried onto a total row (2/6).
+- page 204: rows named by statute only, so several figures are indistinguishable (0/6).
+- page 290: a wrapped row label read as a heading, which then carried onto the closing balance (2/6).
+- pages 217 and 271: 6/6 each, but these continuation pages state no unit, so the figures have none although they are in crore.
+
+The two samples use different pages, so 73% and 53% do not show that accuracy fell; they show it depends heavily on layout.
+
+Proposed, not yet approved: calculate only from the balance sheet, profit and loss and cash flow statements (and give their continuation pages the unit); treat other tables as cited text.

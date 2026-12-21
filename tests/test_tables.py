@@ -112,6 +112,60 @@ def test_serial_numbered_rows_are_named_by_their_text():
         ("Meghalaya, Ri Bhoi", "Amount spent (₹)", "1,31,465", "₹")]
 
 
+def test_two_label_columns_are_combined_and_spanned_labels_carry_down():
+    header = ["", "", "Male Number"]
+    rows = [["Board of Directors", "Board of Directors", "6"],
+            ["Employees", "Junior", "51,073"], ["", "Middle", "1,08,289"]]
+    assert [c.row for c in extract_cells(header, rows, None)] == [
+        "Board of Directors", "Employees, Junior", "Employees, Middle"]
+
+
+def test_unlabelled_total_is_named_a_subtotal():
+    header = ["Particulars", "2026"]
+    rows = [["Preference securities", "628"], ["Equity instruments", "2"], ["", "630"]]
+    assert [c.row for c in extract_cells(header, rows, "crore")][-1] == "Subtotal"
+
+
+def test_unlabelled_second_line_is_the_prior_year():
+    header = ["Particulars", "Retail"]
+    rows = [["Revenue", "23,077"], ["", "22,059"], ["Expenses", "11,529"], ["", "10,931"],
+            ["Profit", "7,089"], ["", "7,133"]]
+    assert [c.row for c in extract_cells(header, rows, "crore")][:4] == [
+        "Revenue", "Revenue (prior year)", "Expenses", "Expenses (prior year)"]
+
+
+def test_nested_headings_follow_their_typography():
+    """Lower rank is a higher level: coloured before bold, then by indent."""
+    header = ["Particulars", "2026"]
+    rows = [["Non-current investments", ""], ["Quoted", ""], ["Government bonds", "24"],
+            ["Unquoted", ""], ["Mutual funds", "9"],
+            ["Current investments", ""], ["Quoted", ""], ["Government bonds", "100"]]
+    top, sub, leaf = (0, 54), (1, 54), (2, 82)
+    styles = [top, sub, leaf, sub, leaf, top, sub, leaf]
+    cells = extract_cells(header, rows, "crore", styles)
+    assert [(c.section, c.value) for c in cells] == [
+        ("Non-current investments > Quoted", "24"),
+        ("Non-current investments > Unquoted", "9"),
+        ("Current investments > Quoted", "100")]
+    chunk = table_chunks(header, rows, "Ctx", 200, words, styles)[0]
+    assert "Current investments > Quoted" in chunk
+
+
+def test_share_counts_are_not_money():
+    header = ["Particulars", "Shares arising out of options", "Weighted average exercise price (₹)"]
+    cells = extract_cells(header, [["Granted", "56,50,160", "1,580"]], "crore")
+    assert [c.unit for c in cells] == [None, "₹"]
+
+
+def test_an_empty_value_column_marks_the_table_unreliable():
+    """Docling shifted the headers; the figures must not be used for calculations."""
+    header = ["", "Male Number", "Male Median", "Female Number"]
+    shifted = extract_cells(header, [["Junior", "51,073", "", "0.04"]], None)
+    assert not any(c.reliable for c in shifted)
+    aligned = extract_cells(header, [["Junior", "51,073", "0.04", "-"]], None)
+    assert all(c.reliable for c in aligned)
+
+
 def words(text):
     return len(text.split())
 

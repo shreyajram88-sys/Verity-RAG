@@ -23,7 +23,7 @@ from src.ingestion.text import MONEY, clean, find_unit
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = 4
+PIPELINE_VERSION = 5
 MAX_TOKENS = 480  # the embedding model reads 512
 MAX_BYTES = 100 * 1024 * 1024
 MIN_COVERAGE = 0.6  # below this share of page words, keep the raw text layer too
@@ -125,6 +125,29 @@ def _converter(ocr: bool):
         format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
 
 
+def _row_styles(table, page: pymupdf.Page, rows: int) -> list[tuple[int, int] | None] | None:
+    """How each row label is printed: (0 coloured, 1 bold, 2 plain) and its indent."""
+    if page.rotation:
+        return None  # cell boxes and text spans use different coordinates
+    spans = [span for block in page.get_text("dict")["blocks"]
+             for line in block.get("lines", []) for span in line["spans"]]
+    styles = []
+    for row in table.data.grid[-rows:]:
+        box = row[0].bbox
+        found = None
+        if box:
+            box = box.to_top_left_origin(page.rect.height)
+            area = pymupdf.Rect(box.l, box.t, box.r, box.b)
+            span = next((s for s in spans if pymupdf.Rect(s["bbox"]).intersects(area)), None)
+            if span:
+                channels = pymupdf.sRGB_to_rgb(span["color"])
+                coloured = max(channels) - min(channels) > 60
+                bold = "bold" in span["font"].lower()
+                found = (0 if coloured else 1 if bold else 2, round(span["bbox"][0]))
+        styles.append(found)
+    return styles
+
+
 def _grid(table) -> tuple[list[str], list[list[str]]]:
     """Column headers (joined across header rows) and body rows."""
     grid = table.data.grid
@@ -181,7 +204,8 @@ def _build_page(info: dict, items: list, document, page: pymupdf.Page, context: 
             unit = unit if unit in MONEY else nearest_unit or page_unit
             table_id = f"p{number}-t{len(seen) + 1}"
             seen.append(" ".join(header + [value for row in rows for value in row]))
-            for cell in extract_cells(header, rows, unit):
+            styles = _row_styles(item, page, len(rows))
+            for cell in extract_cells(header, rows, unit, styles):
                 record = asdict(cell) | {
                     "document_id": document_id, "page": number, "table_id": table_id,
                     "printed_page": info["printed_page"], "basis": basis}
@@ -189,7 +213,7 @@ def _build_page(info: dict, items: list, document, page: pymupdf.Page, context: 
                 cells.append(record)
             heading = " | ".join(filter(None, [label, unit and f"In {unit}"]))
             for chunk in table_chunks(header, rows, heading or f"Page {number}",
-                                      MAX_TOKENS, count):
+                                      MAX_TOKENS, count, styles):
                 add("table", chunk, unit)
         elif isinstance(item, PictureItem):
             box = item.prov[0].bbox.to_top_left_origin(page.rect.height)
