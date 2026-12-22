@@ -40,7 +40,8 @@ _CLAIMED_PERCENT = [re.compile(pattern, re.IGNORECASE) for pattern in (
     rf"{_PERCENT}\s+(?:[\w-]+\s+){{0,2}}?{_MOVED}",  # a 9.6% increase
     rf"{_MOVED}[^;()]{{0,60}}\({_PERCENT}\s*\)",  # increased by 15,660 crore (9.61%)
 )]
-_CHANGE_HEADING = re.compile(rf"{_MOVED}|\bchanges?\b|\bgrowth\b|\by-?o-?y\b", re.IGNORECASE)
+_CHANGE_HEADING = re.compile(rf"{_MOVED}|\bchanges?\b|\bgrowth\b|\by-?o-?y\b|"
+                             r"\b(?:less|more|fewer) than\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)

@@ -168,21 +168,51 @@ def _terms(text: str) -> set[str]:
     return {w for w in stems if w not in _FILLER and not re.fullmatch(r"20\d\d", w)}
 
 
-def _series(cells: list[dict]) -> list[tuple[str, dict[str, dict], dict]]:
+def _kind(column: str) -> str:
+    """What a column shows besides its year: "Fiscal 2026 Total" gives "Total"."""
+    text = re.sub(r"\([^)]*\)|\b(?:fiscal|year ended|as at|for the|in|\w+ \d{1,2},)\s*(?=20\d\d)|\b20\d\d\b|"
+                  r"\bfiscal\b", " ", column, flags=re.IGNORECASE)
+    return " ".join(re.findall(r"[^\W\d_]+", text))
+
+
+def _asked_kinds(kinds: list[str], asked: set[str]) -> dict[str, str]:
+    """Of several columns for the same year, those the question means, and what to call them."""
+    shared = set.intersection(*(set(kind.lower().split()) for kind in kinds))
+    named = {kind: " ".join(w for w in kind.split() if w.lower() not in shared) for kind in kinds}
+    matched = {kind: len(_terms(name) & asked) for kind, name in named.items()}
+    if any(matched.values()):
+        chosen = [kind for kind in kinds if matched[kind] == max(matched.values())]
+    else:  # not said: the total, or the group's figures
+        chosen = next((found for usual in ("total", "consolidated")
+                       if (found := [k for k in kinds if usual in named[k].lower().split()])), kinds)
+    return {kind: named[kind][:1].upper() + named[kind][1:] for kind in chosen}
+
+
+def _series(cells: list[dict], asked: set[str]) -> list[tuple[str, dict[str, dict], dict]]:
     """Group figures into (label, {year: cell}, first cell), whichever way the table runs."""
-    groups: dict[tuple, dict[str, dict]] = {}
+    groups: dict[tuple, dict[str, dict[str, dict]]] = {}
     for cell in cells:
         row_year = re.fullmatch(r"(?:fiscal\s*)?(20\d\d)", cell["row"].strip(), re.IGNORECASE)
         column_year = _YEAR.search(cell["column"])
         if column_year and not row_year:
-            label, year = f"{cell['section']} {cell['row']}", column_year[1]
+            label, year, kind = f"{cell['section']} {cell['row']}", column_year[1], _kind(cell["column"])
         elif row_year:  # years down the side, the measure across the top
-            label, year = f"{cell['section']} {cell['column']}", row_year[1]
+            label, year, kind = f"{cell['section']} {cell['column']}", row_year[1], ""
         else:
             continue
         key = (cell["page"], cell.get("table_id"), label.strip())
-        groups.setdefault(key, {}).setdefault(year, cell)
-    return [(key[2], years, next(iter(years.values()))) for key, years in groups.items()]
+        groups.setdefault(key, {}).setdefault(kind, {}).setdefault(year, cell)
+    series = []
+    for (_, _, label), kinds in groups.items():
+        years_given = [year for years in kinds.values() for year in years]
+        if len(years_given) == len(set(years_given)):  # one column a year, however they are headed
+            merged = {year: cell for years in kinds.values() for year, cell in years.items()}
+            series.append((label, merged, next(iter(merged.values()))))
+            continue
+        for kind, name in _asked_kinds(list(kinds), asked).items():
+            years = kinds[kind]
+            series.append((f"{label} ({name})" if name else label, years, next(iter(years.values()))))
+    return series
 
 
 def _describe(label: str, years: dict[str, dict]) -> str:
@@ -206,7 +236,7 @@ def table_facts(question: str, cells: list[dict], limit: int = 3,
     """Rows of any reliable table whose label the question spells out, with their change."""
     asked = _terms(question)
     scored = []
-    for label, years, first in _series([c for c in cells if c["reliable"]]):
+    for label, years, first in _series([c for c in cells if c["reliable"]], asked):
         terms = _terms(label)
         matched = terms & asked
         figures = {t for t in terms if t[0].isdigit()}
@@ -224,6 +254,7 @@ def table_facts(question: str, cells: list[dict], limit: int = 3,
         for _, _, other_label, other_years, other in best:
             shared = set(years) & set(other_years)
             if (other["page"] != first["page"] and _terms(other_label) == _terms(label)
+                    and (other["unit"] or "") == (first["unit"] or "")
                     and any(years[y]["number"] != other_years[y]["number"] for y in shared)):
                 text += " Another table in the report gives a different figure for this: state both."
                 break

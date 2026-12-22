@@ -345,3 +345,13 @@ Known faults:
 - Real sentences with one detail swapped: 100 of 107 wrong years caught, 19 of 27 wrong countries. Wrong segments are covered by written tests only, not measured this way.
 - Not caught: two names in one sentence with their figures the wrong way round, a part given as the whole when the page does not name both, a wrong direction, and figures that are not changes.
 - 414 tests pass.
+
+### Every figure checked for whose it is, which year and which way (22 December 2026)
+
+- The ownership check now covers totals as well as changes: swapped names, "respectively" lists, a part given as the whole beside a printed total, wrong years, and "rose" for "fell". Unclear cases are kept.
+- Table reading: where a table has several columns for one year (Male / Female / Total, Standalone / Consolidated), the one asked for is used, otherwise the total or consolidated one, and it is named. Before, the first column was used unnamed: permanent employee turnover was given as 13.2% (men only) instead of 12.6%.
+- 124 questions: 67 of 76 figure questions right, 84 of 91 answered, 33 of 33 correctly declined, as before. Two answers changed: the turnover answer lost its false 13.2%, and one was reworded. The model was asked again for the 5 questions whose sources changed; the other drafts were replayed.
+- None of 3,635 real sentences with a figure rejected; 3 of 1,035 statements built from the tables rejected.
+- Wrong versions caught: table rows 479 of 668, table years 829 of 1,035, countries in running text 47 of 91, segments 12 of 12 (a small sample).
+- Not caught: mistakes the page's wording does not make clear, the same number printed for both names, and a figure given for the wrong measure (a share given as spending).
+- 460 tests pass.

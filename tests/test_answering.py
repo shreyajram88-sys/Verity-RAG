@@ -513,3 +513,153 @@ MORE_OWNERS = [
 ])
 def test_clearly_someone_elses_or_left_alone(sentence, ok):
     assert bool(check_sentences(sentence, "What changed?", MORE_OWNERS)) is ok
+
+
+# Totals and comparisons: SIPRI pages 1, 2 and 9, Infosys pages 80, 285 and 334, shortened.
+TOTALS = [
+    Evidence("E1", 1, None, "șThe USA's military spending fell by 7.5 per cent to $954 billion in 2025, while "
+             "China's spending rose by 7.4 per cent to an estimated $336 billion.\n"
+             "șRussia increased its military spending by 5.9 per cent in 2025 to an estimated $190 billion, or "
+             "7.5 per cent of its GDP. Ukraine, the seventh largest spender in 2025, increased its spending by "
+             "20 per cent to an estimated $84.1 billion, or 40 per cent of its GDP."),
+    Evidence("E2", 80, 111, "Management's discussion and analysis | In crore\n"
+             "Particulars | Financial Services | Manufacturing | Retail | Hi-Tech | Life Sciences | Total\n"
+             "Segmental operating margin (%)\n2026 | 25.3 | 22.1 | 30.7 | 23.1 | 20.0 | 23.7\n"
+             "2025 | 24.6 | 19.3 | 32.3 | 24.6 | 22.5 | 24.1"),
+    Evidence("E3", 334, 365, "Particulars | (In ₹ crore) Year ended March 31, 2026 | (In ₹ crore) Year ended "
+             "March 31, 2025\nRevenues by Geography*\nNorth America | 1,00,167 | 94,397\n"
+             "Europe | 57,454 | 48,595\nIndia | 5,102 | 5,014\nTotal | 1,78,650 | 1,62,990"),
+    Evidence("E4", 9, None, "The UK's military spending amounted to $89.0 billion in 2025, which was 2.0 per cent "
+             "less than in 2024 but 32 per cent more than in 2016."),
+    Evidence("E5", 2, None, "Country | Spending ($ b.), 2025 | Change in spending (%) 2024-25\n"
+             "United States | 954 | -7.5\nGermany | 114 | 24\nIran | 7.4 | -5.6"),
+    Evidence("F1", 285, 316, "Consolidated statement, Other intangible assets (Assets > Non-current assets). "
+             "fiscal 2026: ₹ 2,825 crore; fiscal 2025: ₹ 2,766 crore. Change: increase of ₹ 59 crore (2.13%)."),
+    Evidence("F2", 285, 316, "Consolidated statement, Goodwill (Assets > Non-current assets). fiscal 2026: "
+             "₹ 12,117 crore; fiscal 2025: ₹ 10,106 crore. Change: increase of ₹ 2,011 crore (19.90%)."),
+    Evidence("F3", 287, 318, "Consolidated statement, Revenue from operations. fiscal 2026: ₹ 1,78,650 crore; "
+             "fiscal 2025: ₹ 1,62,990 crore. Change: increase of ₹ 15,660 crore (9.61%)."),
+    Evidence("F4", 287, 318, "Consolidated statement, Communication expenses (Expenses). fiscal 2026: ₹ 603 crore; "
+             "fiscal 2025: ₹ 620 crore. Change: decrease of ₹ 17 crore (2.74%)."),
+]
+
+
+@pytest.mark.parametrize("sentence, ok", [
+    # Two names with their figures the wrong way round.
+    ("In fiscal 2025, the Financial Services segment had an operating margin of 24.6% [E2], while the Hi-Tech "
+     "segment had an operating margin of 22.5% [E2].", False),  # word for word
+    ("China's estimated spending in 2025 was $190 billion, while Russia's was $336 billion [E1].", False),
+    ("The United States spent $954 billion, China spent $84.1 billion, and Ukraine spent $336 billion [E1].", False),
+    ("China and Russia raised spending by 5.9% and 7.4% respectively [E1].", False),
+    ("Revenue from North America, Europe, and India was ₹57,454 crore, ₹1,00,167 crore, and ₹5,102 crore "
+     "respectively [E3].", False),
+    ("Goodwill was ₹2,825 crore and other intangible assets were ₹12,117 crore in fiscal 2026 [F1][F2].", False),
+    # Someone else's total, or another year's.
+    ("Russia spent $336 billion on its military in 2025 [E1].", False),
+    ("Europe contributed revenue of ₹5,102 crore in fiscal 2026 [E3].", False),
+    ("Germany's military spending was $954 billion in 2025 [E5].", False),
+    ("Consolidated goodwill was ₹10,106 crore in fiscal 2026 [F2].", False),
+    ("The Retail margin was 32.3% in fiscal 2026 [E2].", False),
+    ("Revenue from India was ₹5,014 crore as at March 31, 2026 [E3].", False),
+    # A part given as the whole.
+    ("The overall operating margin was 22.1% in fiscal 2026 [E2].", False),
+    ("Total revenue was ₹1,00,167 crore in fiscal 2026 [E3].", False),
+    # The wrong way.
+    ("The USA's military spending rose by 7.5% in 2025 [E1].", False),
+    ("Iran's spending increased by 5.6% in 2025 [E5].", False),
+    ("Communication expenses increased by ₹17 crore in fiscal 2026 [F4].", False),
+    # Right, mostly word for word from the model.
+    ("In fiscal 2025, the Financial Services segment had an operating margin of 24.6% [E2], while the Hi-Tech "
+     "segment had an operating margin of 24.6% [E2].", True),
+    ("China's estimated military expenditure in 2025 was $336 billion, while Russia's was $190 billion [E1].", True),
+    ("Russia increased its spending by 5.9 per cent to reach this level, whereas China's spending rose by "
+     "7.4 per cent [E1].", True),
+    ("The United States spent $954 billion, China spent an estimated $336 billion, and Ukraine spent "
+     "$84.1 billion on its military in 2025 [E1].", True),
+    ("China and Russia raised spending by 7.4% and 5.9% respectively [E1].", True),
+    ("Infosys' revenue from North America, Europe, and India in fiscal 2026 was ₹1,00,167 crore, ₹57,454 crore, "
+     "and ₹5,102 crore respectively [E3].", True),
+    ("Infosys' consolidated goodwill was ₹12,117 crore and other intangible assets were ₹2,825 crore as of "
+     "March 31, 2026 [F1][F2].", True),
+    ("Revenue from North America increased to ₹ 1,00,167 crore in fiscal 2026 compared to ₹ 94,397 crore in the "
+     "previous year [E3].", True),
+    ("Revenue from India was ₹ 5,102 crore in fiscal 2026 against ₹ 5,014 crore in fiscal 2025 [E3].", True),
+    ("In fiscal 2025 Retail made 32.3%, in fiscal 2026 it made 30.7% [E2].", True),
+    ("The UK's spending decreased by 2.0% to $89.0 billion [E4].", True),
+    ("Iran's spending fell by 5.6% to $7.4 billion [E5].", True),
+    ("Infosys' total revenue was ₹1,78,650 crore in fiscal 2026 [F3].", True),
+    ("The company's total revenue was ₹1,78,650 crore in fiscal 2026 [E3].", True),
+    ("The overall operating margin was 23.7% in fiscal 2026 [E2].", True),
+    ("Communication expenses decreased by ₹17 crore (2.74%) to ₹603 crore [F4].", True),
+])
+def test_every_figure_belongs_to_what_the_sentence_says(sentence, ok):
+    assert bool(check_sentences(sentence, "What are the figures?", TOTALS)) is ok
+
+
+# Right answers an early version of this check removed, and a wrong one it rightly did.
+KEPT = [
+    Evidence("E1", 10, 12, "In ₹ crore, except per equity share data | FY 2026 | FY 2025 | FY 2024\n"
+             "Net profit | 29,440 | 26,713 | 26,233\nMarket capitalization | 5,07,192 | 6,52,332 | 6,21,821"),
+    Evidence("E2", 60, 90, "Employee name | Designation | No. of RSUs granted in fiscal 2026 | No. of ESOPs granted "
+             "in fiscal 2026\nGavin Sheldon | Head | 9,570 | -\nDennis Gada | Segment Head | 52,720 | 88,920"),
+    Evidence("E3", 120, 151, "Parameter | Unit | Fiscal 2026 | Fiscal 2025\nTotal Scope 1 emissions (CO 2 , CH 4) (1) | "
+             "Metric tonnes of CO 2 equivalent | 11,483 (3) | 8,745\nTotal Scope 2 emissions (CO 2) | Metric tonnes "
+             "of CO 2 equivalent | 34,351 | 38,586"),
+    Evidence("E4", 90, 121, "Client data | 2026 | 2025\nNumber of clients | 1,900 | 1,869\n50 million dollar + | 88 | 85"),
+    Evidence("E6", 304, 335, "Particulars | 2026 | 2025\nCost of software packages and others\nFor own use | 2,511 | 2,362\nSoftware packages | 13,211 | 13,549\nSubtotal | 15,722 | 15,911"),
+    Evidence("E5", 3, None, "Claude 4 Opus and Mistral Medium 3 were the lowest at 1.6 and 1.5 grams, respectively."),
+    Evidence("F1", 150, 181, "Table. Permanent employees. fiscal 2026: 13.2 %; fiscal 2025: 14.5 %; fiscal 2024: 12.6 %."),
+]
+
+
+@pytest.mark.parametrize("sentence, question, ok", [
+    ("Market capitalization was ₹5,07,192 crore in fiscal 2026 [E1].", "", True),
+    ("Dennis Gada was granted 52,720 RSUs in fiscal 2026 [E2].", "", True),
+    ("Gavin Sheldon was granted 52,720 RSUs in fiscal 2026 [E2].", "", False),
+    ("Scope 2 emissions changed from 38,586 Metric tonnes of CO 2 equivalent in fiscal 2025 to 34,351 Metric tonnes "
+     "of CO 2 equivalent in fiscal 2026 [E3].", "", True),
+    ("There were 88 clients contributing more than $50 million in fiscal 2026 [E4].",
+     "How many clients contributed more than 50 million US dollars in fiscal 2026?", True),
+    ("The Group spent ₹15,722 crore on cost of software packages and others in fiscal 2026 [E6].", "", True),
+    ("Claude 4 Opus and Mistral Medium 3 used 1.6 and 1.5 grams, respectively [E5].", "", True),
+    ("Another table gives 12.6% for the same period [F1].",
+     "What was the turnover rate for permanent employees in fiscal 2026?", False),  # that is 2024's
+])
+def test_right_answers_are_not_lost(sentence, question, ok):
+    assert bool(check_sentences(sentence, question, KEPT)) is ok
+
+
+def _several(kinds, row="Permanent employees", page=144, unit="%"):
+    """One row with several columns for each year, as (column, value) pairs."""
+    return [{**cell(row, column, value, None, page), "unit": unit, "table_id": f"p{page}"} for column, value in kinds]
+
+
+TURNOVER = _several([
+    ("Turnover rate in fiscal 2026 (In %) Male", "13.2"), ("Turnover rate in fiscal 2026 (In %) Female", "11.6"),
+    ("Turnover rate in fiscal 2026 (In %) Total", "12.6"), ("Turnover rate in fiscal 2025 (In %) Male", "14.5"),
+    ("Turnover rate in fiscal 2025 (In %) Female", "13.6"), ("Turnover rate in fiscal 2025 (In %) Total", "14.1")])
+
+
+@pytest.mark.parametrize("question, value, wrong", [
+    ("What was the turnover rate for permanent employees in fiscal 2026?", "(Total). fiscal 2026: 12.6", "13.2"),
+    ("What was the turnover rate for female permanent employees?", "(Female). fiscal 2026: 11.6", "13.2"),
+    ("What was the turnover rate for male permanent employees?", "(Male). fiscal 2026: 13.2", "11.6"),
+])
+def test_a_row_with_several_columns_a_year_uses_the_one_asked_for(question, value, wrong):
+    [fact] = table_facts(question, TURNOVER)
+    assert value in fact.text and wrong not in fact.text
+
+
+def test_standalone_and_consolidated_columns_are_not_mixed_up():
+    cells = _several([("Standalone 2026", "24.1"), ("Consolidated 2026", "31.9"),
+                      ("Standalone 2025", "25.0"), ("Consolidated 2025", "29.0")], "Return on net worth", 81)
+    [fact] = table_facts("What was the return on net worth?", cells)
+    assert "(Consolidated). fiscal 2026: 31.9" in fact.text
+    [fact] = table_facts("What was the standalone return on net worth?", cells)
+    assert "(Standalone). fiscal 2026: 24.1" in fact.text
+
+
+def test_a_headcount_is_not_a_different_figure_for_a_rate():
+    count = _several([("Fiscal 2026", "3,28,129"), ("Fiscal 2025", "3,23,578")], page=167, unit="")
+    facts = table_facts("What was the turnover rate for permanent employees?", TURNOVER + count)
+    assert not any("state both" in fact.text for fact in facts)
