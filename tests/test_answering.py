@@ -419,3 +419,97 @@ PERCENTAGES = [
 ])
 def test_a_percentage_is_only_a_change_if_the_source_says_so(sentence, ok):
     assert bool(check_sentences(sentence, "What was it?", PERCENTAGES)) is ok
+
+
+# SIPRI pages 1, 5 and 7, and Infosys pages 80, 287 and 318, shortened.
+OWNERS = [
+    Evidence("E1", 1, None, "The USA's military spending fell by 7.5 per cent to $954 billion in 2025, while "
+             "China's spending rose by 7.4 per cent to an estimated $336 billion.\n"
+             "India, the fifth biggest spender in the world in 2025, increased its military spending by "
+             "8.9 per cent to $92.1 billion."),
+    Evidence("E2", 5, None, "In 2025 Germany was the fourth biggest spender globally as its military "
+             "expenditure reached $114 billion. The 24 per cent year-on-year increase in 2025 marked the "
+             "third consecutive year of double-digit percentage growth in German military spending."),
+    Evidence("E3", 7, None, "Japan's military expenditure reached $62.2 billion in 2025, a 9.7 per cent "
+             "increase from 2024 and a 61 per cent rise from 2016."),
+    Evidence("E4", 80, 111, "Particulars | Consolidated 2026 | Consolidated 2025 | % change\n"
+             "Travel expenses | 2,097 | 1,894 | 10.7\nCost of software packages | 17,000 | 15,911 | 6.8"),
+    Evidence("E5", 81, 112, "Particulars | Financial Services | Manufacturing | Hi-Tech\n"
+             "Growth 2026 (%) | 5.2 | 14.3 | 1.1\nGrowth 2025 (%) | 3.9 | 10.6 | 2.4"),
+    Evidence("F1", 80, 111, "Table. Segmental operating margin (%) Manufacturing. fiscal 2026: 22.1 %; "
+             "fiscal 2025: 19.3 %. Change: increase of 2.8 percentage points."),
+    Evidence("F2", 287, 318, "Consolidated statement, Employee benefit expenses (Expenses). fiscal 2026: "
+             "₹ 95,094 crore; fiscal 2025: ₹ 85,950 crore. Change: increase of ₹ 9,144 crore (10.64%)."),
+]
+
+
+@pytest.mark.parametrize("sentence, ok", [
+    # Someone else's change.
+    ("India's military spending rose by 7.4% in 2025 [E1].", False),
+    ("China's spending fell by 7.5 per cent in 2025 [E1].", False),
+    ("Japan's spending saw a 24% increase in 2025 [E2].", False),
+    ("Travel expenses increased by ₹9,144 crore in fiscal 2026 [F2].", False),
+    ("Travel expenses increased by 6.8% in fiscal 2026 [E4].", False),
+    ("Hi-Tech revenue grew by 14.3% in fiscal 2026 [E5].", False),
+    ("The Hi-Tech margin increased by 2.8 percentage points [F1].", False),
+    ("The USA's spending fell by 7.5% and India's rose by 7.4% in 2025 [E1].", False),
+    # The right one's change in another year, or since another year.
+    ("Manufacturing revenue grew by 10.6% in fiscal 2026 [E5].", False),
+    ("Employee benefit expenses increased by 10.64% in fiscal 2025 [F2].", False),
+    ("Japan's spending rose by 61% from 2024 [E3].", False),
+    ("Travel expenses increased by 10.7% in fiscal 2025 [E4].", False),
+    # A total given as the change, word for word from the model.
+    ("Germany's military expenditure increased by $114 billion to reach a total of $114 billion in 2025 [E2].", False),
+    # Right, including the one that used to be dropped.
+    ("Japan's military expenditure rose by 61 per cent from 2016 to 2025 [E3].", True),
+    ("Japan's spending rose 9.7% from 2024 [E3].", True),
+    ("China's military expenditure rose by 7.4% to an estimated $336 billion in 2025 [E1].", True),
+    ("The United States' military spending fell by 7.5 per cent to $954 billion in 2025 [E1].", True),
+    ("US spending fell by 7.5% while Chinese spending rose by 7.4% [E1].", True),
+    ("China and India raised spending by 7.4% and 8.9% respectively [E1].", True),
+    ("Germany's spending saw a 24 per cent year-on-year increase [E2].", True),
+    ("This represented a 24 per cent year-on-year increase [E2].", True),
+    ("Travel expenses increased by 10.7% compared to fiscal 2025 [E4].", True),
+    ("Manufacturing revenue grew by 10.6% in fiscal 2025 [E5].", True),
+    ("Manufacturing grew by 14.3% in fiscal 2026, the fastest segment [E5].", True),
+    ("The Manufacturing margin increased by 2.8 percentage points in fiscal 2026 [F1].", True),
+    ("Employee costs increased by ₹9,144 crore (10.64%) over fiscal 2025 [F2].", True),
+])
+def test_a_change_belongs_to_what_and_when_the_sentence_says(sentence, ok):
+    assert bool(check_sentences(sentence, "What changed?", OWNERS)) is ok
+
+
+@pytest.mark.parametrize("question, ok", [
+    ("How much did Germany's military spending increase in 2025?", True),
+    ("How much did Japan's military spending increase in 2025?", False),
+    ("How much did Germany's military spending increase in 2023?", False),
+])
+def test_a_sentence_naming_nothing_is_about_what_was_asked(question, ok):
+    assert bool(check_sentences("This was a 24 per cent year-on-year increase [E2].", question, OWNERS)) is ok
+
+
+MORE_OWNERS = [
+    Evidence("F1", 200, 231, "Table. POSH complaints upheld. fiscal 2026: 44; fiscal 2025: 33. Change: increase of 11."),
+    Evidence("E1", 7, None, "Japan's military expenditure reached $62.2 billion in 2025, a 9.7 per cent increase "
+             "from 2024.\nChina accounted for half of the region's spending."),
+    Evidence("E2", 300, None, "Function prediction and synthetic protein design each remained comparatively stable, "
+             "with function prediction increasing from 9.7% to 10.4% and synthetic protein design decreasing "
+             "slightly from 11.7% to 11.3%.\nParticulars | 2026 | 2025\nProtein design | 11.3 | 11.7"),
+    Evidence("E4", 9, None, "Israel's military expenditure decreased by 4.9 per cent in 2025.\nTürkiye's military "
+             "expenditure reached $30.0 billion in 2025, an increase of 7.2 per cent from 2024."),
+    Evidence("E3", 77, 108, "Growth was led by Topaz and Cobalt. Our revenues grew by 9.6% in fiscal 2026, helped by "
+             "Topaz.\nInfosys has clients in many countries."),
+]
+
+
+@pytest.mark.parametrize("sentence, ok", [
+    ("This represents an increase of 11 from the 33 upheld in fiscal 2025 [F1].", True),  # word for word
+    ("China's spending saw a 9.7 per cent increase from 2024 [E1].", False),  # named without a change of its own
+    ("Synthetic protein design decreased slightly from 11.7% to 11.3% [E2].", True),
+    ("Israel's spending increased by 7.2% from 2024 [E4].", False),
+    ("Türkiye's spending decreased by 4.9% in 2025 [E4].", False),
+    ("Türkiye's spending increased by 7.2% from 2024 [E4].", True),
+    ("Infosys' revenues grew by 9.6% in fiscal 2026 [E3].", True),  # "our" is the company
+])
+def test_clearly_someone_elses_or_left_alone(sentence, ok):
+    assert bool(check_sentences(sentence, "What changed?", MORE_OWNERS)) is ok

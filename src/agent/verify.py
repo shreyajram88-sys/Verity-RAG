@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
+from src.agent.ownership import belongs
 from src.eval.metrics import numbers_in
 
 _CITATION = re.compile(r"\[\s*([EF]\d+(?:\s*,\s*[EF]\d+)*)\s*\]")
@@ -19,17 +20,17 @@ _MONTHS = ("January|February|March|April|May|June|July|August|September|October|
            "December")
 _PERIOD = re.compile(rf"\b(?:(?:{_MONTHS})\s+\d{{1,2}}\b,?\s*)?(?:(?:fiscal(?:\s+year)?|FY)\s*)?"
                      rf"\b(20\d\d)\b|\b(?:{_MONTHS})\s+\d{{1,2}}\b", re.IGNORECASE)
-_NUM = r"₹?\s*(\d+(?:,\d+)*(?:\.\d+)?)"
+_NUM = r"(?:US)?[₹$]?\s*(\d+(?:,\d+)*(?:\.\d+)?)"
 _UP = re.compile(r"\b(?:increas|rose|rise|grew|grow|higher)\w*", re.IGNORECASE)
 _DOWN = re.compile(r"\b(?:decreas|fell|fall|declin|lower|reduc|drop)\w*", re.IGNORECASE)
 _FROM_TO = re.compile(rf"\bfrom\s+{_NUM}.{{0,90}}?\bto\s+{_NUM}")
 _BY = re.compile(rf"(?:{_UP.pattern}|{_DOWN.pattern})(?:\s+\w+){{0,2}}?\s+by\s+"
-                 rf"(?:approximately\s+|about\s+|around\s+)?{_NUM}(?![\d,.]*\s*%)", re.IGNORECASE)
+                 rf"(?:approximately\s+|about\s+|around\s+)?{_NUM}(?![\d,.]*\s*(?:%|per\s?cent\b))", re.IGNORECASE)
 # "an increase of 444", "a decline in revenue of 20"; not "higher revenue of 9,000", an amount.
 _CHANGE_OF = (r"\b(?:increase|decrease|rise|growth|gain|decline|reduction|fall|drop)"
               r"(?:\s+in(?:\s+[\w'’-]+){1,5}?)?\s+of\s+")
-_CHANGE_SIZE = re.compile(rf"{_CHANGE_OF}(?:approximately\s+|about\s+|around\s+)?(?:US)?\$?{_NUM}"
-                          r"(?![\d,.]*\s*%)", re.IGNORECASE)
+_CHANGE_SIZE = re.compile(rf"{_CHANGE_OF}(?:approximately\s+|about\s+|around\s+)?{_NUM}"
+                          r"(?![\d,.]*\s*(?:%|per\s?cent\b))", re.IGNORECASE)
 # Percentages. _MOVED is what a change is called; "rose to 5%" gives a level, not a change.
 _MOVED = (r"\b(?:(?:increas|decreas|grew|grow|rose|rise|rising|fell|fall|declin|reduc|drop|gain|"
           r"jump|surg)\w*|up|down|higher|lower)\b")
@@ -217,6 +218,8 @@ def check_sentences(draft: str, question: str, evidence: list[Evidence]) -> list
                 and _covers_period(question, [sources[x] for x in labels if x in sources], evidence)
                 and all(_supported(n, available) for n in claimed_figures(sentence))
                 and _change_is_consistent(sentence, labels, sources)
+                and belongs(_CITATION.sub(" ", sentence), question,
+                            [sources[label].text for label in labels], [e.text for e in evidence])
                 and _basis_agrees(sentence, labels, sources, asked)):
             accepted.append(Sentence(sentence, labels))
     return accepted

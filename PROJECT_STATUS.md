@@ -336,5 +336,12 @@ Known faults:
 - All 124 scored questions, same model drafts with and without the check: no answer changed (67 of 76 figure questions right, 84 of 91 answered, 33 of 33 correctly declined). Earlier the same day 85 were answered; the difference is there without the check too, so it did not cause it.
 - Percentages too: "grew by 8.6%" is kept only if the cited source gives 8.6% as a change, in its wording or under a heading such as "% change". A share, margin or level does not count.
 - Percentage check: the same 124 drafts replayed, no answer changed. Of 155 passages in the PDFs that state a percentage change, 154 are accepted; the other is jumbled chart text, not a sentence.
-- Not caught: a real change given for the wrong item, year or direction when the wording does not show it, and other wrong meanings of a figure that is in the source.
-- 378 tests pass.
+
+### A change given to the wrong segment, country or year (22 December 2026)
+
+- `src/agent/ownership.py`: a sentence is dropped when every place its sources give that change, it clearly belongs to something else or another year. Where the source is unclear, the sentence is kept.
+- Also fixed: totals in dollars given as a change ("increased by $114 billion", Germany's total), and right sentences dropped because "61 per cent" was read as an amount.
+- The 124 saved drafts replayed: no answer changed. Of 326 real passages about a change, none rejected.
+- Real sentences with one detail swapped: 100 of 107 wrong years caught, 19 of 27 wrong countries. Wrong segments are covered by written tests only, not measured this way.
+- Not caught: two names in one sentence with their figures the wrong way round, a part given as the whole when the page does not name both, a wrong direction, and figures that are not changes.
+- 414 tests pass.
