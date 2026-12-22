@@ -292,5 +292,13 @@ Where the mockup claimed things the app does not do, real values are shown: "Sta
 Answer check: of 124 scored questions, 99 answers were identical to the day before, 13 reworded with the same figures, 12 different. For ten of the changed ones, the previous day's code gives the same answers today from identical evidence, so the code did not cause it. Ollama had restarted in between; the exact reason is unknown.
 
 Known faults:
-- An added second sentence can be wrong even when the first is right. Example: technical sub-contractors, fiscal 2025, where the consolidated ₹12,937 crore is also called the standalone figure (it is ₹19,353 crore).
+- An added second sentence can still be wrong even when the first is right. One kind is now caught; see below.
 - The earlier limits still stand: tables scored 80% on a random sample against a 90% target, and new PDFs have only been spot-checked.
+
+### Standalone and consolidated mix-ups (after Phase 7)
+
+- A sentence that says only "standalone" or only "consolidated" is dropped if its figure comes from the other kind of accounts. In tables showing both, the check goes by column heading.
+- The recorded mistake (sub-contractors, fiscal 2025: consolidated ₹12,937 crore also called standalone) is now removed and the correct first sentence kept. The model did not repeat the mistake on the day, so this was shown by replaying the recorded answer against its real sources.
+- All 124 scored questions, same model drafts with and without the check: no answer changed (67 of 76 figure questions right, 85 of 91 answered, 33 of 33 correctly declined).
+- Not caught: sentences that name both kinds, and sources or columns that do not say which kind they are.
+- 288 tests pass.

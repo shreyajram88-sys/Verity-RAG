@@ -104,6 +104,45 @@ def _covers_period(question: str, sources: list[Evidence], evidence: list[Eviden
                for period in wanted)
 
 
+# How statement pages and their figures are headed when they are given to the model.
+_BASIS = re.compile(r"(standalone|consolidated) (?:\||statement)", re.IGNORECASE)
+
+
+def _figures_on(basis: str, source: Evidence) -> set[Decimal] | None:
+    """The figures in a source that can be the given kind, or None if it is all the other."""
+    whole = _BASIS.match(source.text)
+    if whole:
+        return numbers_in(source.text) if whole[1].lower() == basis else None
+    other = "consolidated" if basis == "standalone" else "standalone"
+    kept, excluded = [], set()
+    for line in source.text.splitlines():
+        cells = line.lower().split(" | ")
+        if len(cells) > 2 and "standalone" in line.lower() and "consolidated" in line.lower():
+            # Headings of a table showing both: leave out the other kind's columns.
+            excluded = {i for i, cell in enumerate(cells) if other in cell and basis not in cell}
+            width = len(cells)
+        elif excluded and len(cells) == width:
+            line = " | ".join(cell for i, cell in enumerate(cells) if i not in excluded)
+        kept.append(line)
+    return numbers_in("\n".join(kept))
+
+
+def _basis_agrees(sentence: str, labels: tuple[str, ...], sources: dict[str, Evidence],
+                  asked: set[Decimal]) -> bool:
+    """A "standalone" figure must not come from the consolidated accounts, or the reverse.
+
+    Sentences naming both kinds, and text that does not say which it means, are left alone.
+    """
+    named = {word for word in ("standalone", "consolidated") if word in sentence.lower()}
+    if len(named) != 1:
+        return True
+    basis = named.pop()
+    fitting = [found for label in labels
+               if (found := _figures_on(basis, sources[label])) is not None]
+    figures = asked.union(*fitting)
+    return bool(fitting) and all(_supported(n, figures) for n in claimed_figures(sentence))
+
+
 def check_sentences(draft: str, question: str, evidence: list[Evidence]) -> list[Sentence]:
     """Keep sentences whose citations all exist and whose figures all appear in them."""
     sources = {item.label: item for item in evidence}
@@ -129,6 +168,7 @@ def check_sentences(draft: str, question: str, evidence: list[Evidence]) -> list
         if (years <= everywhere
                 and _covers_period(question, [sources[x] for x in labels if x in sources], evidence)
                 and all(_supported(n, available) for n in claimed_figures(sentence))
-                and _change_is_consistent(sentence, labels, sources)):
+                and _change_is_consistent(sentence, labels, sources)
+                and _basis_agrees(sentence, labels, sources, asked)):
             accepted.append(Sentence(sentence, labels))
     return accepted

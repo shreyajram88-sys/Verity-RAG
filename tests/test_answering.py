@@ -297,3 +297,49 @@ def test_both_rows_are_given_when_the_question_does_not_say_which():
     assert len(facts) == 2
     assert "Non-current" in facts[0].text and "6,016" in facts[0].text
     assert "3,160" in facts[1].text and "6,016" not in facts[1].text
+
+
+BASES = [
+    Evidence("E1", 209, 240, "Standalone | Standalone Financial Statements\nSub-contractors | 22,388 | 19,353"),
+    Evidence("E2", 287, 318, "Consolidated | Consolidated Financial Statements\nSub-contractors | 15,421 | 12,937"),
+    Evidence("F1", 209, 240, "Standalone statement, Sub-contractors. fiscal 2025: ₹ 19,353 crore."),
+    Evidence("E3", 36, 67, "Board's report\nWe had 40,794 crore on a standalone basis and 51,167 crore on a consolidated basis."),
+]
+
+
+@pytest.mark.parametrize("sentence, ok", [
+    ("The standalone figure for this measure was ₹12,937 crore [E2].", False),  # the real mistake
+    ("The consolidated cost was ₹19,353 crore [F1].", False),
+    ("The consolidated cost was ₹12,937 crore [E2].", True),
+    ("The standalone cost was ₹19,353 crore [E1].", True),
+    ("The standalone cost was ₹12,937 crore [E1][E2].", False),  # right source cited, wrong figure
+    ("The Group spent ₹12,937 crore [E2].", True),
+    ("Consolidated was ₹12,937 crore [E2], while standalone was ₹19,353 crore [F1].", True),
+    ("Working capital was ₹40,794 crore on a standalone basis [E3].", True),  # source covers both
+    ("This is confirmed in the standalone statements [E2].", False),
+])
+def test_standalone_and_consolidated_are_not_mixed_up(sentence, ok):
+    assert bool(check_sentences(sentence, "What was spent on sub-contractors?", BASES)) is ok
+
+
+# As printed on pages 78 and 77: both kinds side by side, the second with unlabelled columns.
+SIDE_BY_SIDE = [
+    Evidence("E1", 78, 109, "Management's discussion and analysis | In crore\n"
+             "Particulars | Standalone 2026 | Standalone 2025 | Consolidated 2026 | Consolidated 2025\n"
+             "Cost of technical sub-contractors | 22,388 | 19,353 | 15,421 | 12,937"),
+    Evidence("E2", 77, 108, "Particulars | Standalone 2026 | Standalone 2025 | 2026 | Consolidated 2025\n"
+             "Revenue | 1,48,819 | 1,36,592 | 1,78,650 | 1,62,990"),
+]
+
+
+@pytest.mark.parametrize("sentence, ok", [
+    ("The standalone figure for this measure was ₹12,937 crore [E1].", False),  # word for word
+    ("The consolidated figure was ₹19,353 crore [E1].", False),
+    ("The standalone figure was ₹19,353 crore [E1].", True),
+    ("The consolidated figure was ₹12,937 crore [E1].", True),
+    ("The cost was ₹12,937 crore [E1].", True),
+    ("Consolidated revenue was ₹1,78,650 crore [E2].", True),  # its column names neither
+    ("Standalone revenue was ₹1,62,990 crore [E2].", False),
+])
+def test_the_right_column_is_used_when_both_kinds_share_a_table(sentence, ok):
+    assert bool(check_sentences(sentence, "What was it?", SIDE_BY_SIDE)) is ok
