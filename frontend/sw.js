@@ -3,7 +3,7 @@
 // go straight to the server and are never stored.
 "use strict";
 
-const CACHE = "verity-shell-1";
+const CACHE = "verity-shell-2";
 const SHELL = ["/", "/static/app.js", "/static/style.css", "/static/logo.png",
   "/manifest.json", "/icon-192.png", "/icon-512.png"];
 

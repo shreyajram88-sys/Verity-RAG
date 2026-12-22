@@ -2,7 +2,7 @@
 
 Start the app with the sample PDFs added, then:
     .\\.venv\\Scripts\\python.exe -m scripts.load_test [users]
-Checks that each person gets their own right answer. Its chats are removed afterwards.
+Log in with an account that can see them. Checks that each person gets their own right answer. Its chats are removed afterwards.
 """
 
 import json
@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
+from scripts.session import log_in
 from src.config import get_settings
 
 # (question, text the right answer must contain)
@@ -34,11 +35,14 @@ QUESTIONS = [
 def main() -> int:
     users = int(sys.argv[1]) if sys.argv[1:] else 10
     url = f"http://127.0.0.1:{get_settings().api_port}"
+    with httpx.Client(base_url=url, timeout=30) as api:
+        log_in(api)
+        cookies = dict(api.cookies)
     gate, chats, lock = threading.Barrier(users), [], threading.Lock()
 
     def user(number: int) -> tuple[str, float, str]:
         question, expected = QUESTIONS[number % len(QUESTIONS)]
-        with httpx.Client(base_url=url, timeout=300) as api:
+        with httpx.Client(base_url=url, timeout=300, cookies=cookies) as api:
             gate.wait(30)
             api.get("/documents").raise_for_status()  # what opening the page does
             start = time.perf_counter()
@@ -64,7 +68,7 @@ def main() -> int:
         total = time.perf_counter() - start
     finally:
         for chat in chats:
-            httpx.delete(f"{url}/chats/{chat}")
+            httpx.delete(f"{url}/chats/{chat}", cookies=cookies)
 
     for outcome, seconds, question in sorted(results, key=lambda r: r[1]):
         print(f"{seconds:6.1f} s  {outcome:<10} {question}")

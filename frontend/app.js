@@ -24,6 +24,17 @@ function element(tag, options = {}, ...children) {
   return node;
 }
 
+// A login can end elsewhere (another tab, a month passing). Reloading shows the login screen
+// and clears the last person's chats from this page.
+async function api(url, options) {
+  const response = await fetch(url, options);
+  if (response.status === 401) {
+    location.reload();
+    return new Promise(() => {});  // nothing more happens on this page
+  }
+  return response;
+}
+
 async function detail(response) {
   try {
     const body = await response.json();
@@ -69,9 +80,12 @@ function documentRow(doc) {
   if (doc.error) status += `: ${doc.error}`;
   if (doc.warning) status += ` (${doc.warning})`;
 
+  if (doc.shared) meta.push("Shared");
+
   const armed = confirming === doc.document_id;
   const remove = element("button", { type: "button", className: armed ? "delete armed" : "delete",
-    textContent: armed ? "Confirm delete" : "Delete",
+    textContent: !armed ? "Delete" : doc.shared ? "Delete for everyone?" : "Confirm delete",
+    hidden: !doc.can_delete,
     disabled: ["parsing", "indexing"].includes(doc.status) });
   remove.setAttribute("aria-label", `Delete ${doc.name}`);
   remove.addEventListener("click", async () => {
@@ -81,7 +95,7 @@ function documentRow(doc) {
       return;
     }
     confirming = null;
-    const response = await fetch(`/documents/${doc.document_id}`, { method: "DELETE" });
+    const response = await api(`/documents/${doc.document_id}`, { method: "DELETE" });
     if (!response.ok) say(await detail(response), true);
     for (const each of [chat, ...opened.values()]) each.selected.delete(doc.document_id);
     await refresh();
@@ -123,7 +137,7 @@ async function refresh() {
   clearTimeout(timer);
   let delay = 10000;
   try {
-    listed = await (await fetch("/documents")).json();
+    listed = await (await api("/documents")).json();
     files.clear();
     for (const d of listed) {
       files.set(d.document_id, { name: d.name, title: d.title, pages: d.pages, status: d.status });
@@ -164,7 +178,7 @@ async function upload(file) {
   const body = new FormData();
   body.append("file", file);
   try {
-    const response = await fetch("/documents", { method: "POST", body });
+    const response = await api("/documents", { method: "POST", body });
     if (!response.ok) say(`Not added: ${await detail(response)}`, true);
     else say(response.status === 200 ? "That file has already been added."
       : "Thank you! Your PDF is being processed.");
@@ -238,7 +252,7 @@ async function renderPage() {
   byId("viewer-full").hidden = false;
   if (!marks.length) return;
   try {
-    const response = await fetch(`${page}/evidence?${query}`);
+    const response = await api(`${page}/evidence?${query}`);
     if (!response.ok || !(await loaded)) return;
     const found = await response.json();
     if (chat.view !== view) return;  // another page has been opened since
@@ -428,7 +442,7 @@ async function ask(question) {
   const request = { question, chat_id: home.id,
     document_ids: home.selected.size ? [...home.selected] : null };
   try {
-    const response = await fetch("/chat", { method: "POST",
+    const response = await api("/chat", { method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
     if (!response.ok) throw new Error(await detail(response));
     for await (const [name, data] of serverEvents(response)) {
@@ -519,7 +533,7 @@ function markOpenChat() {
 
 async function openChat(id) {
   if (!opened.has(id)) {
-    const response = await fetch(`/chats/${id}`);
+    const response = await api(`/chats/${id}`);
     if (!response.ok) return loadHistory();
     const saved = await response.json();
     const next = freshChat();
@@ -558,7 +572,7 @@ function chatRow(saved) {
       remove.textContent = "Delete?";
       return;
     }
-    await fetch(`/chats/${saved.id}`, { method: "DELETE" });
+    await api(`/chats/${saved.id}`, { method: "DELETE" });
     opened.delete(saved.id);
     if (chat.id === saved.id) newChat();
     loadHistory();
@@ -570,7 +584,7 @@ function chatRow(saved) {
 
 async function loadHistory() {
   try {
-    const saved = await (await fetch("/chats")).json();
+    const saved = await (await api("/chats")).json();
     byId("history").replaceChildren(...saved.map(chatRow));
     byId("history-empty").hidden = saved.length > 0;
     for (const each of saved) {
@@ -607,5 +621,155 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});  // the page works without it
 }
 
-newChat();
-refresh().then(loadHistory);
+// ---- account ----
+
+const form = byId("account-form");
+const field = (name) => form.elements[name];
+const SCREENS = {
+  login: { title: "Welcome back", intro: "Log in to see your PDFs and chats.", button: "Log in",
+    links: ["signup", "recover"] },
+  signup: { title: "Create your account", intro: "So your PDFs and chats are here when you come back.",
+    button: "Create account", links: ["login"] },
+  recover: { title: "Forgot your password?", button: "Set new password", links: ["login"],
+    intro: "Use the recovery code you were given when you signed up." },
+  change: { title: "Change your password", intro: "This logs you out on other browsers.",
+    button: "Change password", links: ["cancel"] },
+};
+let mode = "login";
+
+function showAccount(next, first = false) {
+  mode = next;
+  const screen = SCREENS[mode];
+  document.querySelector(".app").hidden = true;
+  byId("account-screen").hidden = false;
+  byId("code-panel").hidden = true;
+  form.hidden = false;
+  byId("account-title").textContent = first ? "Welcome to Verity" : screen.title;
+  byId("account-intro").textContent = first
+    ? "Create the first account. It receives the chats already here and looks after the shared PDFs."
+    : screen.intro;
+  byId("account-submit").textContent = screen.button;
+  byId("account-error").textContent = "";
+  for (const label of form.querySelectorAll("[data-for]")) {
+    label.hidden = !label.dataset.for.split(" ").includes(mode);
+    const input = label.querySelector("input");
+    input.disabled = label.hidden;  // so password managers fill only what is asked for
+    input.required = !label.hidden;
+    if (input.name !== "username") input.value = "";
+  }
+  for (const link of byId("account-links").children) {
+    link.hidden = first || !screen.links.includes(link.dataset.mode);
+  }
+  form.querySelector("[data-for]:not([hidden]) input").focus();
+}
+
+function showCode(code) {
+  form.hidden = true;
+  for (const link of byId("account-links").children) link.hidden = true;
+  byId("account-title").textContent = "Save your recovery code";
+  byId("account-intro").textContent = "It's the only way to set a new password if you forget yours. "
+    + "It won't be shown again, so please write it down or keep it somewhere safe.";
+  byId("recovery-code").textContent = code;
+  byId("code-panel").hidden = false;
+}
+
+const post = (url, body) => fetch(url, { method: "POST",
+  headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const error = byId("account-error");
+  error.textContent = "";
+  if (mode !== "login" && field("fresh").value !== field("again").value) {
+    error.textContent = "The two new passwords are different. Please type them again.";
+    return;
+  }
+  const username = field("username").value;
+  const requests = {
+    login: () => post("/account/login", { username, password: field("password").value }),
+    signup: () => post("/account", { username, password: field("fresh").value }),
+    recover: () => post("/account/recover",
+      { username, code: field("code").value, password: field("fresh").value }),
+    change: () => post("/account/password",
+      { current: field("current").value, new: field("fresh").value }),
+  };
+  byId("account-submit").disabled = true;
+  try {
+    const response = await requests[mode]();
+    if (!response.ok) {
+      error.textContent = await detail(response);
+      return;
+    }
+    const account = await response.json();
+    if (mode === "change") {
+      showApp();
+      say("Your password has been changed.");
+      return;
+    }
+    byId("who").textContent = account.username;
+    if (account.recovery_code) showCode(account.recovery_code);
+    else openApp();
+  } catch {
+    error.textContent = "Verity cannot be reached. Please check that it is running.";
+  } finally {
+    byId("account-submit").disabled = false;
+  }
+});
+
+for (const link of byId("account-links").children) {
+  link.addEventListener("click", () =>
+    link.dataset.mode === "cancel" ? showApp() : showAccount(link.dataset.mode));
+}
+byId("show-passwords").addEventListener("change", (event) => {
+  for (const name of ["current", "password", "fresh", "again"]) {
+    field(name).type = event.target.checked ? "text" : "password";
+  }
+});
+byId("copy-code").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(byId("recovery-code").textContent);
+    byId("copy-code").textContent = "Copied";
+  } catch {
+    byId("copy-code").textContent = "Please select and copy it";
+  }
+});
+byId("code-saved").addEventListener("click", () => {
+  byId("recovery-code").textContent = "";
+  openApp();
+});
+byId("change-password").addEventListener("click", () => showAccount("change"));
+byId("log-out").addEventListener("click", async () => {
+  try {
+    await fetch("/account/logout", { method: "POST" });
+  } finally {
+    location.reload();  // nothing of this account stays on the page
+  }
+});
+
+function showApp() {
+  byId("account-screen").hidden = true;
+  document.querySelector(".app").hidden = false;
+}
+
+function openApp() {
+  showApp();
+  newChat();
+  refresh().then(loadHistory);
+}
+
+async function start() {
+  try {
+    const account = await (await fetch("/account")).json();
+    if (!account.username) return showAccount(account.first ? "signup" : "login", account.first);
+    byId("who").textContent = account.username;
+    openApp();
+  } catch {
+    byId("account-screen").hidden = false;
+    byId("account-title").textContent = "Verity isn't running";
+    byId("account-intro").textContent = "Please start it on this computer. This page will open by itself.";
+    for (const link of byId("account-links").children) link.hidden = true;
+    setTimeout(start, 4000);
+  }
+}
+
+start();

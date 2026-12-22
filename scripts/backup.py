@@ -1,4 +1,4 @@
-"""Save or bring back everything the app knows: PDFs, search index, chats.
+"""Save or bring back everything the app knows: PDFs, search index, chats, accounts.
 
 Close the app first, then:
     .\\.venv\\Scripts\\python.exe -m scripts.backup save [folder]
@@ -24,7 +24,7 @@ import portalocker
 from src.config import Settings, get_settings
 
 FOLDER = Path("C:/verity-backups")
-_DATABASES = ("jobs.db", "history.db", "verity.db")
+_DATABASES = ("jobs.db", "history.db", "verity.db", "accounts.db")
 _FOLDERS = ("uploads", "processed", "qdrant", "models")
 _MANIFEST = "manifest.json"
 

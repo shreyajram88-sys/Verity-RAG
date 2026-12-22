@@ -1,6 +1,6 @@
 # Verity RAG
 
-Ask questions about your own PDFs and get short answers that name the page they came from. Everything runs on this computer: no paid services, no account, and no internet once it is set up.
+Ask questions about your own PDFs and get short answers that name the page they came from. Everything runs on this computer: no paid services, and no internet once it is set up.
 
 ## Everyday use
 
@@ -14,6 +14,9 @@ Ask questions about your own PDFs and get short answers that name the page they 
 
 **Stop it** by pressing Ctrl+C in that window. The address is <http://127.0.0.1:8000>.
 
+**Accounts.** The first time, create an account; it takes a username and a password. **Create yours before anyone else does:** the first account receives the chats already in the app and is the only one that can delete shared PDFs. Keep the recovery code you are shown, because there is no email to reset a password.
+
+- **PDFs marked Shared** are seen by every account. PDFs you add yourself, and your chats, are seen only by you.
 - **Add a PDF** by dropping it on the page. A long report takes several minutes to read.
 - **Ask in full sentences.** Each question is read on its own, so "and the year before?" will not work.
 - **Tick PDFs** to search only those. Otherwise the app picks the one that fits the question.
@@ -36,7 +39,7 @@ This writes a dated file to `C:\verity-backups`. To bring one back:
 .\.venv\Scripts\python.exe -m scripts.backup restore C:\verity-backups\NAME.zip
 ```
 
-Restoring moves your current data to a dated folder beside `C:\verity-data` and never deletes it. A backup contains your PDFs and questions and is not encrypted.
+Restoring moves your current data to a dated folder beside `C:\verity-data` and never deletes it. A backup contains everyone's PDFs, questions and accounts and is not encrypted. Passwords in it are scrambled.
 
 ## Setting up from scratch
 
@@ -70,7 +73,7 @@ You need Windows, [Python 3.13](https://www.python.org/downloads/), [Ollama](htt
    .\.venv\Scripts\python.exe -m scripts.start
    ```
 
-To add every PDF in `data\sample_documents` at once, run this in a second window while the app is running:
+To add every PDF in `data\sample_documents` at once, shared with every account, run this in a second window while the app is running, and log in with the first account:
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.add_defaults
@@ -83,6 +86,7 @@ To add every PDF in `data\sample_documents` at once, run this in a second window
 | "Ollama is not running" | Open Ollama from the Start menu and start the app again. |
 | "An Application Control policy has blocked this file" | Windows Smart App Control could not confirm a file. Wait a minute and try again. If it keeps happening, run `.\.venv\Scripts\python.exe -m scripts.check_env` to see which file. |
 | "Something went wrong (reference …)" | Search for the reference in `C:\verity-data\logs\verity.jsonl`. |
+| You forgot your password | Choose **Forgot password?** and use your recovery code. If you lost that too, run `.\.venv\Scripts\python.exe -m scripts.reset_password YOUR-USERNAME` on this computer. |
 | A PDF says "Failed" | The reason is shown beside it. Password-protected and damaged files cannot be read. |
 | Answers are slow | Plug the laptop in. On battery an answer takes about twice as long. |
 
@@ -90,7 +94,8 @@ To add every PDF in `data\sample_documents` at once, run this in a second window
 
 - It does not read charts or pictures, only text and tables. Scanned pages are read by OCR but cannot be highlighted.
 - It works out changes only from table rows it can identify. Unusual tables are often declined.
-- It has no login. It accepts connections from this computer only, and anyone using this computer can open it.
+- It accepts connections from this computer only, so phones and other computers cannot open it.
+- Accounts keep people apart inside the app. The files in `C:\verity-data` are not encrypted, so anyone who can use your Windows login could open them.
 - One question is answered at a time; others wait their turn.
 - It has been measured mostly on one annual report. See `PROJECT_STATUS.md` for scores and known faults.
 
@@ -106,6 +111,6 @@ To add every PDF in `data\sample_documents` at once, run this in a second window
 
 Set `$env:VERITY_E2E="1"` before `pytest tests/test_e2e.py` to include one run with the real models and the internet cut off.
 
-Code is in `src`: `ingestion` (PDF to text and tables), `retriever` (search), `agent` (answers and checks), `api` (server, chats, highlighting, logs) and `eval` (scoring). The page is in `frontend`. Settings are listed in [.env.example](.env.example). Data is in `C:\verity-data`, outside OneDrive. Logs there hold timings and errors, never your questions.
+Code is in `src`: `ingestion` (PDF to text and tables), `retriever` (search), `agent` (answers and checks), `api` (server, accounts, chats, highlighting, logs) and `eval` (scoring). The page is in `frontend`. Settings are listed in [.env.example](.env.example). Data is in `C:\verity-data`, outside OneDrive. Logs there hold timings and errors, never your questions.
 
 Rules: no paid services, no GitHub Actions, and run tools as `python -m <tool>` because Smart App Control may block unsigned programs.

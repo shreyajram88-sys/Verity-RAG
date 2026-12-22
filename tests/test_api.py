@@ -51,6 +51,21 @@ class FakeAnswerer:
                       [source], False)
 
 
+PASSWORD = "a long test password"
+
+
+def join(client, name="tester"):
+    """Create an account and stay logged in."""
+    response = client.post("/account", json={"username": name, "password": PASSWORD})
+    assert response.status_code == 201, response.text
+    return response
+
+
+def ask_for(client, question, chat=None, documents=None):
+    return events(client.post("/chat", json={"question": question, "chat_id": chat,
+                                             "document_ids": documents}))
+
+
 def pdf_bytes(pages=1, text="hello"):
     doc = pymupdf.open()
     for _ in range(pages):
@@ -73,6 +88,7 @@ def answerer():
 def client(settings, answerer):
     app = create_app(settings, lambda: answerer, start_worker=False, poll_seconds=0.05)
     with TestClient(app, base_url="http://127.0.0.1") as built:
+        join(built)
         yield built
 
 

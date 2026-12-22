@@ -10,6 +10,7 @@ Every test uses a temporary data folder.
 
 import base64
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -28,7 +29,7 @@ from src.api import worker
 from src.api.app import create_app
 from src.api.jobs import JobStore
 from src.config import PROJECT_ROOT, Settings, get_settings
-from tests.test_api import FakeAnswerer, pdf_bytes
+from tests.test_api import PASSWORD, FakeAnswerer, join, pdf_bytes
 
 playwright = pytest.importorskip("playwright.sync_api")
 expect = playwright.expect
@@ -82,7 +83,7 @@ class Answerer(FakeAnswerer):
 
 
 @pytest.fixture
-def site(tmp_path):
+def site(tmp_path, page):
     """The real API and page; parsing and answering are stand-ins."""
     settings = Settings(_env_file=None, data_dir=tmp_path)
     answerer, stop, port = Answerer(), threading.Event(), free_port()
@@ -105,7 +106,11 @@ def site(tmp_path):
         thread.start()
     while not server.started:
         time.sleep(0.05)
-    yield SimpleNamespace(url=f"http://127.0.0.1:{port}", answerer=answerer, server=server,
+    url = f"http://127.0.0.1:{port}"
+    with httpx.Client(base_url=url) as api:  # most tests start already logged in
+        cookie = join(api).cookies["verity_session"]
+    page.context.add_cookies([{"name": "verity_session", "value": cookie, "url": url}])
+    yield SimpleNamespace(url=url, answerer=answerer, server=server,
                           thread=threads[0])
     stop.set()
     server.should_exit = True
@@ -173,6 +178,91 @@ def service_worker_ready(page):
     assert page.evaluate("navigator.serviceWorker.controller !== null")
 
 
+def fill(page, **fields):
+    for name, value in fields.items():
+        page.locator(f"#account-form [name={name}]").fill(value)
+
+
+def sign_up(page, name):
+    """From the sign-up screen into the app. Returns the recovery code."""
+    fill(page, username=name, fresh=PASSWORD, again=PASSWORD)
+    page.get_by_role("button", name="Create account").click()
+    code = page.locator("#recovery-code")
+    expect(code).to_have_text(re.compile(r"^(\w{4}-){3}\w{4}$"))
+    text = code.text_content()
+    page.get_by_role("button", name="I've saved it").click()
+    expect(page.locator("#who")).to_have_text(name)
+    return text
+
+
+def test_signing_up_leaving_and_coming_back_to_your_own_pdfs(page, site):
+    page.context.clear_cookies()
+    page.goto(site.url)
+    expect(page.get_by_role("heading", name="Welcome back")).to_be_visible()
+    expect(page.locator(".app")).to_be_hidden()
+    expect(page.locator("#cookie-note")).to_contain_text("one essential cookie")
+    page.get_by_role("button", name="Create an account").click()
+    fill(page, username="Ravi", fresh=PASSWORD, again="something else")
+    page.get_by_role("button", name="Create account").click()
+    expect(page.locator("#account-error")).to_contain_text("different")
+    code = sign_up(page, "Ravi")
+    add(page, "mine.pdf", pdf_bytes(text="mine"))
+    expect(row(page, "mine.pdf")).to_contain_text("Ready", timeout=15000)
+    ask(page, "What was revenue?")
+    expect(page.locator("#history li")).to_have_count(1)
+
+    page.get_by_role("button", name="Log out").click()
+    expect(page.get_by_role("heading", name="Welcome back")).to_be_visible()
+    assert "mine.pdf" not in page.content()  # nothing is left behind on the page
+    fill(page, username="Ravi", password="not the password")
+    page.get_by_role("button", name="Log in").click()
+    expect(page.locator("#account-error")).to_contain_text("don't match")
+    fill(page, password=PASSWORD)
+    page.get_by_role("button", name="Log in").click()
+    expect(row(page, "mine.pdf")).to_contain_text("Ready")
+    expect(page.locator("#history li")).to_have_count(1)
+
+    page.get_by_role("button", name="Log out").click()
+    page.get_by_role("button", name="Forgot password?").click()
+    fill(page, username="Ravi", code=code, fresh="a brand new password", again="a brand new password")
+    page.get_by_role("button", name="Set new password").click()
+    page.get_by_role("button", name="I've saved it").click()
+    expect(row(page, "mine.pdf")).to_contain_text("Ready")
+
+
+def test_changing_the_password_and_losing_the_login(page, site):
+    page.goto(site.url)
+    page.get_by_label("Your question").fill("half typed")
+    page.get_by_role("button", name="Change password").click()
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.get_by_label("Your question")).to_have_value("half typed")
+    page.get_by_role("button", name="Change password").click()
+    fill(page, current=PASSWORD, fresh="a brand new password", again="a brand new password")
+    page.locator("#account-submit").click()
+    expect(page.locator("#upload-message")).to_have_text("Your password has been changed.")
+
+    page.context.clear_cookies()  # as if the login ended somewhere else
+    ask(page, "Still there?")
+    expect(page.get_by_role("heading", name="Welcome back")).to_be_visible()
+
+
+def test_shared_pdfs_are_seen_by_all_but_deleted_only_by_the_first_account(page, site):
+    with httpx.Client(base_url=site.url) as api:
+        api.post("/account/login", json={"username": "tester", "password": PASSWORD})
+        api.post("/documents?shared=true", files={"file": ("all.pdf", pdf_bytes(), "application/pdf")})
+    page.goto(site.url)
+    expect(row(page, "all.pdf")).to_contain_text("Shared")
+    expect(row(page, "all.pdf").get_by_role("button")).to_be_visible()
+    page.context.clear_cookies()
+    page.reload()
+    page.get_by_role("button", name="Create an account").click()
+    sign_up(page, "Ravi")
+    expect(row(page, "all.pdf")).to_contain_text("Ready", timeout=15000)
+    expect(row(page, "all.pdf").get_by_role("button")).to_be_hidden()
+    ask(page, "What was revenue?")
+    expect(page.locator(".answer")).to_contain_text("Revenue was 5 crore")
+
+
 def test_edge_finds_the_app_installable(browser, tmp_path, site):
     # A real profile, because private windows can never install apps.
     context = browser.browser_type.launch_persistent_context(str(tmp_path / "edge"), channel="msedge")
@@ -217,7 +307,7 @@ def test_the_page_still_opens_when_verity_is_not_running(page, site):
     site.server.should_exit = True
     site.thread.join(10)
     page.reload()
-    expect(page.locator("#health")).to_contain_text("cannot be reached")
+    expect(page.get_by_role("heading", name="Verity isn't running")).to_be_visible()
 
 
 def test_the_install_button_shows_only_when_offered_and_can_be_dismissed(page, site):
@@ -417,7 +507,7 @@ def test_status_checks_do_not_steal_focus(page, site):
 def test_a_narrow_window_has_a_single_scrollbar(page, site):
     page.set_viewport_size({"width": 500, "height": 600})
     page.goto(site.url)
-    assert page.evaluate("""() => ["main", "#messages"].every((s) => {
+    assert page.evaluate("""() => [".panes", "#messages"].every((s) => {
         const el = document.querySelector(s);
         return el.scrollHeight <= el.clientHeight + 1;
     })""")
@@ -447,6 +537,7 @@ def test_the_real_system_end_to_end_without_internet(page, tmp_path):
             pytest.fail("the server did not start, or Ollama is not running")
 
         page.goto(url)
+        sign_up(page, "owner")
         content = pdf_bytes(text="Acme Limited revenue was 4,321 crore in fiscal 2026.")
         add(page, "acme.pdf", content)
         expect(row(page, "acme.pdf")).to_contain_text("Ready", timeout=180000)

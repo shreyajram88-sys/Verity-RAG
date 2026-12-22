@@ -19,12 +19,13 @@ from scripts import backup, start
 from src.agent.answer import Answer
 from src.agent.verify import Evidence, Sentence
 from src.api.__main__ import missing_models, stay_offline
+from src.api.accounts import Accounts
 from src.api.app import create_app
 from src.api.jobs import JobStore
 from src.api.logs import setup_logs
 from src.api.timing import collect, stage
 from src.config import Settings
-from tests.test_api import FakeAnswerer, events, pdf_bytes
+from tests.test_api import PASSWORD, FakeAnswerer, events, join, pdf_bytes
 from tests.test_e2e import free_port
 
 
@@ -59,6 +60,7 @@ def logs(settings):
 def client(settings, logs):
     app = create_app(settings, Echo, start_worker=False)
     with TestClient(app, base_url="http://127.0.0.1") as built:
+        join(built)
         yield built
 
 
@@ -127,6 +129,7 @@ def test_ten_users_at_once_each_get_their_own_answer(settings):
 
     def user(number):
         with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=30) as api:
+            join(api, f"user{number}")
             chat, replies = None, []
             for turn in range(3):
                 gate.wait(20)
@@ -135,12 +138,12 @@ def test_ten_users_at_once_each_get_their_own_answer(settings):
                 chat = reply["saved"]["chat_id"]
                 replies.append(question in reply["sentence"]["text"])
             saved = [e["question"] for e in api.get(f"/chats/{chat}").json()["entries"]]
-            return all(replies) and saved == [f"user {number} turn {t}" for t in range(3)]
+            alone = len(api.get("/chats").json()) == 1  # nobody else's chats are listed
+            return alone and all(replies) and saved == [f"user {number} turn {t}" for t in range(3)]
 
     try:
         with ThreadPoolExecutor(10) as pool:
             assert all(pool.map(user, range(10)))
-        assert len(httpx.get(f"http://127.0.0.1:{port}/chats").json()) == 10
     finally:
         server.should_exit = True
         thread.join(10)
@@ -156,6 +159,7 @@ def filled(settings, tmp_path):
     outside.write_bytes(pdf_bytes(text="sample"))
     app = create_app(settings, Echo, start_worker=False)
     with TestClient(app, base_url="http://127.0.0.1") as api:
+        join(api)
         api.post("/documents", files={"file": ("up.pdf", pdf_bytes(), "application/pdf")})
         api.post("/chat", json={"question": "remember me"})
     JobStore(settings.data_dir / "jobs.db").create("abc", "sample.pdf", outside, status="ready")
@@ -175,6 +179,7 @@ def test_a_backup_restores_everything_on_another_computer(filled, tmp_path):
     with sqlite3.connect(moved.data_dir / "history.db") as db:
         assert db.execute("SELECT question FROM history").fetchall() == [("remember me",)]
     db.close()
+    assert Accounts(moved.data_dir / "accounts.db").log_in("tester", PASSWORD)
     for job in JobStore(moved.data_dir / "jobs.db").all():
         assert str(moved.data_dir) in job.path and open(job.path, "rb").read(5) == b"%PDF-"
     assert (moved.qdrant_path / "meta.json").is_file()

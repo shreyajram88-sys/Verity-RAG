@@ -7,7 +7,7 @@ import pytest
 from src.agent.facts import statement_facts
 from src.api.app import create_app
 from src.config import PROJECT_ROOT, Settings
-from tests.test_api import FakeAnswerer, events, pdf_bytes
+from tests.test_api import FakeAnswerer, events, join, pdf_bytes
 
 FRONTEND = PROJECT_ROOT / "frontend"
 
@@ -18,6 +18,7 @@ def client(tmp_path):
 
     app = create_app(Settings(_env_file=None, data_dir=tmp_path), FakeAnswerer, start_worker=False)
     with TestClient(app, base_url="http://127.0.0.1") as built:
+        join(built)
         yield built
 
 

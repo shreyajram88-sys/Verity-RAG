@@ -32,9 +32,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.agent.llm import ModelUnavailable
 from src.agent.scope import named_documents
+from src.api.accounts import SESSION_SECONDS, AccountError, Accounts, User
 from src.api.highlight import find_evidence, mark_page
 from src.api.history import History
 from src.api.jobs import JobStore
+from src.api.library import EVERYONE, Library, answerer_for
 from src.api.logs import event, request_id
 from src.api.timing import collect
 from src.config import LOCAL_HOSTS, PROJECT_ROOT, Settings, get_settings
@@ -48,6 +50,10 @@ FRONTEND = PROJECT_ROOT / "frontend"
 _APP_FILES = {"manifest.json": "application/manifest+json", "sw.js": "application/javascript",
               "icon-192.png": "image/png", "icon-512.png": "image/png",
               "icon-maskable-512.png": "image/png", "apple-touch-icon.png": "image/png"}
+# What can be opened without logging in. Everything else, including new routes, needs a login.
+_PUBLIC = {"/", "/health", "/account", "/account/login", "/account/logout", "/account/recover",
+           "/docs", "/openapi.json", *(f"/{name}" for name in _APP_FILES)}
+COOKIE = "verity_session"
 # The page loads only its own files.
 _POLICY = ("default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
            "object-src 'none'")
@@ -64,6 +70,23 @@ class Question(BaseModel):
         if not value.strip():
             raise ValueError("the question is blank")
         return value.strip()
+
+
+Secret = Annotated[str, Field(max_length=200)]
+
+
+class Login(BaseModel):
+    username: Secret
+    password: Secret
+
+
+class NewPassword(BaseModel):
+    current: Secret
+    new: Secret
+
+
+class Recovery(Login):
+    code: Secret
 
 
 # What to mark on a page: figures as printed, and the answer's sentences.
@@ -99,8 +122,8 @@ def _device() -> str:
     return "GPU + CPU" if torch.cuda.is_available() else "CPU"
 
 
-def _public(job) -> dict:
-    return {**_file_facts(job.path), "document_id": job.document_id, "name": job.name, "status": job.status,
+def _public(job, name: str) -> dict:
+    return {**_file_facts(job.path), "document_id": job.document_id, "name": name, "status": job.status,
             "pages_done": job.done, "pages_total": job.total, "error": job.error,
             "warning": job.warning}
 
@@ -190,22 +213,38 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
     if answerer_factory is None:
         from src.agent.answer import open_answerer as answerer_factory
     store = JobStore(settings.data_dir / "jobs.db")
-    history = History(settings.data_dir / "history.db")
+    all_history = History(settings.data_dir / "history.db")
+    accounts = Accounts(settings.data_dir / "accounts.db")
+    library = Library(settings.data_dir / "accounts.db")
 
-    def available(document_id: str) -> bool:
-        job = store.get(document_id)
-        return job is not None and job.status == "ready"
+    def settle_older_data() -> None:
+        """What was there before accounts: PDFs are shared, chats go to the first account."""
+        library.share_unowned([(job.document_id, job.name) for job in store.all()])
+        if first := accounts.first():
+            all_history.give_unowned_to(first.id)
 
-    def with_availability(entry: dict) -> dict:
+    def visible(user: User) -> dict[str, str]:
+        """The PDFs this person can use that are still here, by the names they know."""
+        names = library.names(user.id)
+        return {job.document_id: names[job.document_id] for job in store.all()
+                if job.document_id in names}
+
+    def ready_for(user: User) -> dict[str, str]:
+        names = library.names(user.id)
+        return {job.document_id: names[job.document_id] for job in store.all()
+                if job.status == "ready" and job.document_id in names}
+
+    def with_availability(entry: dict, ready: dict[str, str]) -> dict:
         for document in entry["documents"]:
-            document["available"] = available(document["document_id"])
+            document["available"] = document["document_id"] in ready
         return entry
 
-    def remember(question: Question, result, sources: list[dict]) -> dict:
+    def remember(user: User, question: Question, result, sources: list[dict]) -> dict:
+        history, names = all_history.of(user.id), visible(user)
         cited = [c.document_id for c in result.citations if c.document_id]
         ids = list(dict.fromkeys(cited or question.document_ids
-                                 or [j.document_id for j in store.all() if j.status == "ready"]))
-        documents = [{"document_id": i, "name": job.name} for i in ids if (job := store.get(i))]
+                                 or ready_for(user)))
+        documents = [{"document_id": i, "name": names[i]} for i in ids if i in names]
         entry_id, chat_id = history.add(question.question, documents, {
             "sentences": [{"text": s.text, "labels": list(s.labels)} for s in result.sentences],
             "sources": sources, "abstained": result.abstained, "message": result.reason},
@@ -217,36 +256,34 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         return (f"I'm sorry, {names} is no longer available. "
                 "Please add it again to get your answers.")
 
-    def deleted(documents: list[dict]) -> list[dict]:
-        return [d for d in documents if not available(d["document_id"])]
-
-    def plan(question: Question) -> tuple[str | None, list[str] | None]:
+    def plan(user: User, question: Question) -> tuple[str | None, list[str] | None]:
         """An apology if the PDF needed has gone, and which PDFs to try first.
 
         Ticked PDFs are the only ones used. Otherwise a chat keeps to the PDF it has been
         about, unless the question names another. A new chat has no preference.
         """
+        history, here = all_history.of(user.id), ready_for(user)
         used = history.documents(question.chat_id) if question.chat_id else []
         if question.document_ids:
-            missing = [i for i in question.document_ids if not available(i)]
+            missing = [i for i in question.document_ids if i not in here]
             known = {d["document_id"]: d for d in history.documents()}
             return (sorry([known[i] for i in missing if i in known]) if missing else None,
                     question.document_ids)
-        ready = [{"document_id": j.document_id, "name": j.name}
-                 for j in store.all() if j.status == "ready"]
+        ready = [{"document_id": i, "name": name} for i, name in here.items()]
         if not used or named_documents(question.question, ready):
             return None, None
-        missing = deleted(used)
+        missing = [d for d in used if d["document_id"] not in here]
         named = named_documents(question.question, missing)
         if named or len(missing) == len(used):
             return sorry([d for d in missing if not named or d["document_id"] in named]), None
-        return None, [i for i in history.last_answered(question.chat_id) if available(i)] or None
+        return None, [i for i in history.last_answered(question.chat_id) if i in here] or None
 
-    def respond(answerer, question: Question, first: list[str] | None, asked: float):
+    def respond(answerer, names: dict[str, str], question: Question, first: list[str] | None,
+                asked: float):
         """The result, how long it waited its turn, and the time each step took."""
         waited = round((time.perf_counter() - asked) * 1000)
         with collect() as steps:
-            result = _best(answerer, question, first)
+            result = _best(answerer_for(answerer, names), question, first)
         return result, waited, steps
 
     def _best(answerer, question: Question, first: list[str] | None):
@@ -261,12 +298,14 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
     async def lifespan(app: FastAPI):
         state = app.state
         state.engine, state.worker, state.chats = Engine(answerer_factory), None, 0
+        state.changing = asyncio.Lock()  # one PDF is added or deleted at a time
         store.requeue_interrupted("indexing", "parsed")
         # Documents indexed from the command line also belong in the list.
         for document in await state.engine.run(lambda a: a.index.documents()):
             if store.get(document["document_id"]) is None:
                 sample = settings.sample_documents_dir / document["name"]
                 store.create(document["document_id"], document["name"], sample, status="ready")
+        settle_older_data()
         tasks = [asyncio.create_task(_index_parsed(store, state.engine, poll_seconds))]
         if start_worker:
             tasks.append(asyncio.create_task(_keep_worker_alive(state)))
@@ -279,6 +318,19 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
 
     app = FastAPI(title="Verity RAG", lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"])
+
+    @app.middleware("http")
+    async def login_needed(request: Request, call_next):
+        user = accounts.who(request.cookies.get(COOKIE))
+        request.state.user = user
+        path = request.url.path
+        open_to_all = path in _PUBLIC or path.startswith("/static/")
+        if user is None and not open_to_all:
+            return JSONResponse({"detail": "please log in"}, 401)
+        response = await call_next(request)
+        if not open_to_all or path.startswith("/account"):
+            response.headers["Cache-Control"] = "no-store"  # nothing private stays in the browser
+        return response
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
@@ -329,11 +381,67 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
     for name, kind in _APP_FILES.items():
         add_app_file(name, kind)
 
-    def known(document_id: str):
+    @app.exception_handler(AccountError)
+    async def account_refused(request: Request, error: AccountError):
+        return JSONResponse({"detail": str(error)}, error.status)
+
+    def logged_in(request: Request, user: User, content: dict, status: int = 200) -> JSONResponse:
+        """Answer with a new login, replacing the one this browser had."""
+        if old := request.cookies.get(COOKIE):
+            accounts.end_session(old)
+        response = JSONResponse({"username": user.name, **content}, status)
+        response.set_cookie(COOKIE, accounts.start_session(user.id), max_age=SESSION_SECONDS,
+                            httponly=True, samesite="strict", path="/",
+                            secure=request.url.scheme == "https")
+        return response
+
+    @app.get("/account")
+    def account(request: Request):
+        user = request.state.user
+        return {"username": user.name if user else None, "first": accounts.first() is None}
+
+    # These check passwords, which is slow on purpose, so they run off the event loop.
+    @app.post("/account", status_code=201)
+    def sign_up(body: Login, request: Request):
+        user, code = accounts.sign_up(body.username, body.password)
+        settle_older_data()
+        return logged_in(request, user, {"recovery_code": code}, 201)
+
+    @app.post("/account/login")
+    def log_in(body: Login, request: Request):
+        return logged_in(request, accounts.log_in(body.username, body.password), {})
+
+    @app.post("/account/logout", status_code=204)
+    def log_out(request: Request):
+        accounts.end_session(request.cookies.get(COOKIE, ""))
+        response = Response(status_code=204)
+        response.delete_cookie(COOKIE, httponly=True, samesite="strict", path="/")
+        return response
+
+    @app.post("/account/password")
+    def change_password(body: NewPassword, request: Request):
+        accounts.change_password(request.state.user, body.current, body.new)
+        return logged_in(request, request.state.user, {})
+
+    @app.post("/account/recover")
+    def recover(body: Recovery, request: Request):
+        user, code = accounts.recover(body.username, body.code, body.password)
+        return logged_in(request, user, {"recovery_code": code})
+
+    def is_first(user: User) -> bool:
+        return accounts.first() == user
+
+    def known(user: User, document_id: str):
+        """The PDF, if this person can see it. Other people's look as if they did not exist."""
         job = store.get(document_id)
-        if job is None:
+        if job is None or document_id not in library.names(user.id):
             raise HTTPException(404, "unknown document")
         return job
+
+    def describe(user: User, job) -> dict:
+        shared = library.has(EVERYONE, job.document_id)
+        return {**_public(job, library.names(user.id)[job.document_id]), "shared": shared,
+                "can_delete": is_first(user) or library.has(user.id, job.document_id)}
 
     @app.get("/health")
     async def health(request: Request):
@@ -346,53 +454,77 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         except (httpx.HTTPError, ValueError):
             model = False
         worker = request.app.state.worker
-        return {"status": "ok" if model else "degraded", "model_server": model,
-                "model_version": version, "model": settings.llm_model,
-                "storage": str(settings.data_dir), "device": await asyncio.to_thread(_device),
-                "vector_store": f"Qdrant ({settings.qdrant_mode})",
-                "worker_running": worker is not None and worker.poll() is None,
-                "documents_ready": sum(j.status == "ready" for j in store.all()),
-                "queued": store.waiting()}
+        found = {"status": "ok" if model else "degraded", "model_server": model,
+                 "model_version": version, "model": settings.llm_model,
+                 "device": await asyncio.to_thread(_device),
+                 "vector_store": f"Qdrant ({settings.qdrant_mode})",
+                 "worker_running": worker is not None and worker.poll() is None}
+        if user := request.state.user:
+            found |= {"storage": str(settings.data_dir), "documents_ready": len(ready_for(user)),
+                      "queued": store.waiting()}
+        return found
 
     @app.post("/documents", status_code=202)
-    async def upload(file: UploadFile, response: Response):
+    async def upload(file: UploadFile, request: Request, response: Response, shared: bool = False):
+        user = request.state.user
+        if shared and not is_first(user):
+            raise HTTPException(403, "only the first account can share a PDF with everyone")
+        owner = EVERYONE if shared else user.id
         document_id, temporary = await _save_upload(file, settings)
-        existing = store.get(document_id)
-        if existing and existing.status != "failed":
-            temporary.unlink()
-            response.status_code = 200
-            return _public(existing)
-        if store.waiting() >= settings.max_queued:
-            temporary.unlink()
-            raise HTTPException(429, "too many documents are waiting; try again later")
-        target = settings.uploads_dir / f"{document_id}.pdf"
-        os.replace(temporary, target)
         name = Path((file.filename or "document.pdf").replace("\\", "/")).name[:200]
-        store.create(document_id, name, target)
-        return _public(store.get(document_id))
+        async with request.app.state.changing:
+            existing = store.get(document_id)
+            if existing and existing.status != "failed":
+                temporary.unlink()
+                had = document_id in library.names(user.id)
+                if shared or not had:
+                    library.add(owner, document_id, name)
+                response.status_code = 200 if had else 202
+                return describe(user, existing)
+            if store.waiting() >= settings.max_queued:
+                temporary.unlink()
+                raise HTTPException(429, "too many documents are waiting; try again later")
+            target = settings.uploads_dir / f"{document_id}.pdf"
+            os.replace(temporary, target)
+            library.add(owner, document_id, name)  # first, so it is never without an owner
+            store.create(document_id, name, target)
+            return describe(user, store.get(document_id))
 
     @app.get("/documents")
-    async def documents():
-        return [_public(job) for job in store.all()]
+    def documents(request: Request):
+        names = library.names(request.state.user.id)
+        return [describe(request.state.user, job) for job in store.all()
+                if job.document_id in names]
 
     @app.get("/documents/{document_id}")
-    async def document(document_id: str):
-        return _public(known(document_id))
+    def document(document_id: str, request: Request):
+        return describe(request.state.user, known(request.state.user, document_id))
 
     @app.delete("/documents/{document_id}", status_code=204)
     async def delete(document_id: str, request: Request):
-        job = known(document_id)
-        if job.status in ("parsing", "indexing"):
-            raise HTTPException(409, "the document is being processed; delete it afterwards")
-        await request.app.state.engine.run(lambda a: a.index.delete(document_id))
-        store.delete(document_id)
-        (settings.uploads_dir / f"{document_id}.pdf").unlink(missing_ok=True)
-        for extracted in settings.processed_dir.glob(f"{document_id}-v*"):
-            shutil.rmtree(extracted)  # the document's text and figure images
+        user = request.state.user
+        async with request.app.state.changing:
+            job = known(user, document_id)
+            if not describe(user, job)["can_delete"]:
+                raise HTTPException(403, "this PDF is shared with everyone, so it can't be deleted")
+            owners = [user.id, EVERYONE] if is_first(user) else [user.id]
+            if set(library.owners(document_id)) - set(owners):  # someone else still has it
+                for owner in owners:
+                    library.remove(owner, document_id)
+                return
+            if job.status in ("parsing", "indexing"):
+                raise HTTPException(409, "the document is being processed; delete it afterwards")
+            await request.app.state.engine.run(lambda a: a.index.delete(document_id))
+            store.delete(document_id)
+            for owner in owners:  # last, so it is never without an owner
+                library.remove(owner, document_id)
+            (settings.uploads_dir / f"{document_id}.pdf").unlink(missing_ok=True)
+            for extracted in settings.processed_dir.glob(f"{document_id}-v*"):
+                shutil.rmtree(extracted)  # the document's text and figure images
 
     @contextmanager
-    def opened_page(document_id: str, number: int):
-        job = known(document_id)
+    def opened_page(user: User, document_id: str, number: int):
+        job = known(user, document_id)
         if not Path(job.path).is_file():
             raise HTTPException(404, "the original file is not available")
         with pymupdf.open(job.path) as source:
@@ -401,51 +533,57 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
             yield source[number - 1]
 
     @app.get("/documents/{document_id}/pages/{number}.png")
-    def page_image(document_id: str, number: int, mark: Marks = [], about: Claims = []):
-        with opened_page(document_id, number) as page:
+    def page_image(document_id: str, number: int, request: Request, mark: Marks = [],
+                   about: Claims = []):
+        with opened_page(request.state.user, document_id, number) as page:
             if mark or about:  # drawn on a throwaway copy; the file is not changed
                 mark_page(page, find_evidence(page, about, mark))
             image = page.get_pixmap(dpi=130).tobytes("png")
         return Response(image, media_type="image/png")
 
     @app.get("/documents/{document_id}/pages/{number}/evidence")
-    def page_evidence(document_id: str, number: int, mark: Marks = [], about: Claims = []):
+    def page_evidence(document_id: str, number: int, request: Request, mark: Marks = [],
+                      about: Claims = []):
         """What would be marked: the text, how far down it is, and how well it matches."""
-        with opened_page(document_id, number) as page:
+        with opened_page(request.state.user, document_id, number) as page:
             found = find_evidence(page, about, mark)
         return {"passages": [p.text for p in found.passages], "figures": len(found.figures),
                 "has_text": found.has_text, "close": found.close, "top": found.top}
 
     @app.get("/chats")
-    async def chats():
-        return [with_availability(chat) for chat in history.chats()]
+    def chats(request: Request):
+        ready = ready_for(request.state.user)
+        return [with_availability(chat, ready)
+                for chat in all_history.of(request.state.user.id).chats()]
 
     @app.get("/chats/{chat_id}")
-    async def one_chat(chat_id: int):
-        found = history.chat(chat_id)
+    def one_chat(chat_id: int, request: Request):
+        found = all_history.of(request.state.user.id).chat(chat_id)
         if found is None:
             raise HTTPException(404, "no such chat")
-        return with_availability(found)
+        return with_availability(found, ready_for(request.state.user))
 
     @app.delete("/chats/{chat_id}", status_code=204)
-    async def forget_one(chat_id: int):
-        history.delete(chat_id)
+    def forget_one(chat_id: int, request: Request):
+        all_history.of(request.state.user.id).delete(chat_id)
 
     @app.delete("/chats", status_code=204)
-    async def forget_all():
-        history.delete()
+    def forget_all(request: Request):
+        all_history.of(request.state.user.id).delete()
 
     @app.get("/documents/{document_id}/file")
-    def original(document_id: str):
-        job = known(document_id)
+    def original(document_id: str, request: Request):
+        user = request.state.user
+        job = known(user, document_id)
         if not Path(job.path).is_file():
             raise HTTPException(404, "the original file is not available")
-        return FileResponse(job.path, media_type="application/pdf", filename=job.name,
+        return FileResponse(job.path, media_type="application/pdf",
+                            filename=library.names(user.id)[document_id],
                             content_disposition_type="inline")
 
     @app.post("/chat")
     async def chat(body: Question, request: Request):
-        state = request.app.state
+        state, user = request.app.state, request.state.user
         if state.chats >= settings.max_chat_queue:
             raise HTTPException(429, "too many questions are waiting; try again shortly")
         state.chats += 1
@@ -458,12 +596,14 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
 
         async def stream():
             try:
-                apology, first = plan(body)
+                apology, first = plan(user, body)
+                names = visible(user)
                 result, waited, steps = (None, 0, {}) if apology else await asyncio.wait_for(
-                    state.engine.run(lambda a: respond(a, body, first, asked)), CHAT_TIMEOUT)
+                    state.engine.run(lambda a: respond(a, names, body, first, asked)), CHAT_TIMEOUT)
                 if result and result.abstained and not body.document_ids:
                     # Better than "not found" when the question names a PDF that was deleted.
-                    lost = deleted(history.documents())
+                    lost = [d for d in all_history.of(user.id).documents()
+                            if d["document_id"] not in ready_for(user)]
                     named = named_documents(body.question, lost)
                     if named:
                         apology = sorry([d for d in lost if d["document_id"] in named])
@@ -483,7 +623,7 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                 record("not found" if result.abstained else "answered", waited, steps,
                        [s["document_id"] for s in sources])
                 yield _event("sources", sources)
-                yield _event("saved", remember(body, result, sources))
+                yield _event("saved", remember(user, body, result, sources))
                 yield _event("done", {})
             except ModelUnavailable as error:
                 record("model unavailable")

@@ -61,7 +61,7 @@
 
 This section supersedes "Current position", "Unresolved" and "Next steps" above. The plan is `docs/REVISED_PLAN.md`; next is Phase 1 (golden set and evaluation harness).
 
-- Local Git repository, no remote.
+- Local Git repository. Since 22 December 2026 it is also pushed to GitHub; no GitHub Actions.
 - Settings accept only local Ollama and localhost services; runtime data defaults to `C:\verity-data`.
 - Installed into the existing `.venv` (5.5 GB): PyTorch 2.11.0+cu128, Docling 2.145.0, RapidOCR, sentence-transformers, FastEmbed, qdrant-client, FastAPI, pytest. Pinned in `requirements.lock.txt`; releases limited to before 1 November 2026.
 - Qdrant runs **embedded**: Docker and WSL are not installed. Switch with `QDRANT_MODE=server` once a local server exists.
@@ -309,3 +309,12 @@ Known faults:
 - The service worker keeps only the page's own files and always tries the server first. Uploads, answers, chats and PDF pages are never stored.
 - The server still accepts connections from this computer only, so phones cannot open or install it, and a shared link shows no preview.
 - 302 tests pass.
+
+## Accounts (22 December 2026)
+
+- Sign up, log in, log out, change password, and a one-time recovery code instead of email. Passwords and codes are stored as salted scrypt hashes. Five wrong tries mean a one-minute wait.
+- PDFs that were in the app before accounts are shared with everyone, and only the first account can delete them. PDFs added later belong to whoever added them. Older chats go to the first account.
+- Every address except the page itself and the login needs a login, including any added later.
+- One essential cookie (HttpOnly, SameSite=Strict, 30 days). No accept/reject banner, because there is nothing optional to reject.
+- The answering code is unchanged. When the app holds PDFs a person cannot see, a filter in front of the search leaves them out: for 35 questions the evidence was identical with and without it, and a hidden PDF never appeared.
+- Tried on a copy of the real data with two accounts and the real models: shared PDFs and answers right for both, private PDFs hidden from the other.

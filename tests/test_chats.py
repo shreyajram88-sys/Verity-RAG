@@ -13,7 +13,7 @@ from src.api.app import create_app
 from src.api.history import History
 from src.api.jobs import JobStore
 from src.config import Settings
-from tests.test_api import FakeAnswerer, events, pdf_bytes
+from tests.test_api import FakeAnswerer, events, join, pdf_bytes
 
 
 class Librarian(FakeAnswerer):
@@ -42,6 +42,7 @@ def client(tmp_path):
     with TestClient(app, base_url="http://127.0.0.1") as built:
         built.store, built.answerer = JobStore(tmp_path / "jobs.db"), answerer
         answerer.everything = []
+        join(built)
         yield built
 
 

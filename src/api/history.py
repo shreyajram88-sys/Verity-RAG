@@ -1,5 +1,6 @@
 """Chats and their questions, kept even when the PDFs they used are deleted."""
 
+import copy
 import json
 import sqlite3
 from contextlib import closing
@@ -23,14 +24,28 @@ def _entry(row: tuple) -> dict:
 
 
 class History:
+    """One account's chats: use `of(user_id)`. With no account, the chats nobody owns yet."""
+
     def __init__(self, database: Path):
-        self.database = Path(database)
+        self.database, self.user = Path(database), None
         self.database.parent.mkdir(parents=True, exist_ok=True)
         with self._open() as db, db:
             db.executescript(_SCHEMA)
             db.execute("BEGIN IMMEDIATE")
             if "chat_id" not in [column[1] for column in db.execute("PRAGMA table_info(history)")]:
                 self._adopt_older_questions(db)
+            if "user_id" not in [column[1] for column in db.execute("PRAGMA table_info(chats)")]:
+                db.execute("ALTER TABLE chats ADD COLUMN user_id INTEGER")
+
+    def of(self, user_id: int) -> "History":
+        mine = copy.copy(self)
+        mine.user = user_id
+        return mine
+
+    def give_unowned_to(self, user_id: int) -> None:
+        """Chats from before accounts existed."""
+        with self._open() as db, db:
+            db.execute("UPDATE chats SET user_id = ? WHERE user_id IS NULL", (user_id,))
 
     @staticmethod
     def _adopt_older_questions(db: sqlite3.Connection) -> None:
@@ -52,9 +67,11 @@ class History:
         """Save a question in a chat, starting one if needed. Returns (question id, chat id)."""
         asked_at = datetime.now().astimezone().isoformat(timespec="seconds")
         with self._open() as db, db:
-            known = db.execute("SELECT 1 FROM chats WHERE id = ?", (chat_id,)).fetchone()
+            known = db.execute("SELECT 1 FROM chats WHERE id = ? AND user_id IS ?",
+                               (chat_id, self.user)).fetchone()
             if not known:
-                chat_id = db.execute("INSERT INTO chats (title) VALUES (?)", (question,)).lastrowid
+                chat_id = db.execute("INSERT INTO chats (title, user_id) VALUES (?, ?)",
+                                     (question, self.user)).lastrowid
             db.execute("UPDATE chats SET selected = ? WHERE id = ?",
                        (json.dumps(selected or []), chat_id))
             entry_id = db.execute(
@@ -68,14 +85,16 @@ class History:
         """Every chat, the most recently used first."""
         rows = self._read(
             "SELECT c.id, c.title, c.selected, COUNT(h.id), MAX(h.id) AS latest FROM chats c "
-            "JOIN history h ON h.chat_id = c.id GROUP BY c.id ORDER BY latest DESC LIMIT ?", (limit,))
+            "JOIN history h ON h.chat_id = c.id WHERE c.user_id IS ? "
+            "GROUP BY c.id ORDER BY latest DESC LIMIT ?", (self.user, limit))
         when = dict(self._read("SELECT id, asked_at FROM history"))
         return [{"id": i, "title": title, "selected": json.loads(selected), "questions": count,
                  "updated_at": when[latest], "documents": self.documents(i)}
                 for i, title, selected, count, latest in rows]
 
     def chat(self, chat_id: int) -> dict | None:
-        found = self._read("SELECT title, selected FROM chats WHERE id = ?", (chat_id,))
+        found = self._read("SELECT title, selected FROM chats WHERE id = ? AND user_id IS ?",
+                           (chat_id, self.user))
         if not found:
             return None
         return {"id": chat_id, "title": found[0][0], "selected": json.loads(found[0][1]),
@@ -83,14 +102,15 @@ class History:
 
     def _entries(self, chat_id: int) -> list[dict]:
         return [_entry(row) for row in self._read(
-            "SELECT id, asked_at, question, documents, answer FROM history "
-            "WHERE chat_id = ? ORDER BY id", (chat_id,))]
+            "SELECT h.id, h.asked_at, h.question, h.documents, h.answer FROM history h "
+            "JOIN chats c ON c.id = h.chat_id WHERE c.id = ? AND c.user_id IS ? ORDER BY h.id",
+            (chat_id, self.user))]
 
     def documents(self, chat_id: int | None = None) -> list[dict]:
         """The PDFs a chat has used (or any chat, when none is given), the latest first."""
-        rows = (self._read("SELECT documents FROM history ORDER BY id DESC") if chat_id is None else
-                self._read("SELECT documents FROM history WHERE chat_id = ? ORDER BY id DESC",
-                           (chat_id,)))
+        rows = self._read("SELECT h.documents FROM history h JOIN chats c ON c.id = h.chat_id "
+                          "WHERE c.user_id IS ? AND (? IS NULL OR c.id = ?) ORDER BY h.id DESC",
+                          (self.user, chat_id, chat_id))
         found = {d["document_id"]: d for (documents,) in rows for d in json.loads(documents)}
         return list(found.values())
 
@@ -102,11 +122,10 @@ class History:
         return []
 
     def delete(self, chat_id: int | None = None) -> None:
-        """One chat, or everything when no id is given."""
+        """One chat, or all of this account's when no id is given."""
         with self._open() as db, db:
-            if chat_id is None:
-                db.execute("DELETE FROM history")
-                db.execute("DELETE FROM chats")
-            else:
-                db.execute("DELETE FROM history WHERE chat_id = ?", (chat_id,))
-                db.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+            mine = "user_id IS ? AND (? IS NULL OR id = ?)"
+            values = (self.user, chat_id, chat_id)
+            db.execute(f"DELETE FROM history WHERE chat_id IN (SELECT id FROM chats WHERE {mine})",
+                       values)
+            db.execute(f"DELETE FROM chats WHERE {mine}", values)

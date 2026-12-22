@@ -52,7 +52,11 @@ aside h2 { padding: 18px 18px 8px; font-size: 12.5px; letter-spacing: .06em; tex
 .past:hover { background: var(--raised); }
 .past span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #history .delete { padding: 8px 14px; font-size: 16px; }
-.system { margin-top: auto; }
+.account { margin-top: auto; display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 14px 18px;
+  border-top: 1px solid var(--line); font-size: 12.5px; }
+.account span { flex: 1 1 100%; overflow-wrap: anywhere; }
+.link { padding: 0; border: 0; background: none; color: var(--teal-bright); font-size: 12.5px; }
+.link:hover { text-decoration: underline; }
 #context { display: flex; gap: 10px; justify-content: space-between; align-items: center;
   margin: 8px 18px 0; padding: 6px 12px; border: 1px solid #2c5868; border-radius: 8px; font-size: 12.5px; }
 #context.bad { border-color: #6b3b38; color: var(--bad); }
@@ -87,7 +91,7 @@ header { padding: 14px 24px; border-bottom: 1px solid var(--line); }
   font-size: 12.5px; }
 #install { margin-left: auto; display: flex; align-items: center; font-size: 12.5px; }
 #install-app { padding: 2px 10px; color: var(--teal-bright); }
-main { flex: 1; min-height: 0; display: flex; }
+.panes { flex: 1; min-height: 0; display: flex; }
 
 #chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #messages { flex: 1; overflow: auto; padding: 22px 20px;
@@ -159,11 +163,30 @@ main { flex: 1; min-height: 0; display: flex; }
 #viewer-note { padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: #ffe08a; }
 #viewer-note.weak { color: var(--muted); }
 
+#account-screen { min-height: 100%; display: grid; place-items: center; padding: 20px; }
+.card { width: 100%; max-width: 380px; padding: 28px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--panel); text-align: center; }
+.card h2 { margin: 10px 0 4px; font-size: 20px; }
+.card form { display: grid; gap: 12px; margin-top: 18px; text-align: left; }
+.card label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.card label input:not([type="checkbox"]) { padding: 9px 11px; border: 1px solid #353b46; border-radius: 8px;
+  background: var(--raised); color: var(--text); font-size: 16px; }
+.card label input:focus { outline: 0; border-color: var(--teal-bright); }
+.card .tick { display: flex; gap: 8px; align-items: center; }
+#account-error:empty { display: none; }
+#account-submit, .card .main { padding: 10px; border-color: var(--teal); background: #14303c;
+  color: var(--teal-bright); font-weight: 600; }
+#account-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; margin: 16px 0; }
+#code-panel { display: grid; gap: 10px; margin-top: 18px; }
+#recovery-code { padding: 14px; border: 1px dashed var(--teal); border-radius: 8px;
+  font: 600 18px/1.4 Consolas, monospace; user-select: all; }
+#cookie-note { padding: 14px 0 0; border-top: 1px solid var(--line); }
+
 @media (max-width: 980px) {
   html, body { height: auto; min-height: 100%; }  /* one scrollbar: the page's */
   .app { flex-direction: column; height: auto; margin: 0; border: 0; border-radius: 0; }
   aside { width: 100%; border: 0; border-bottom: 1px solid var(--line); }
-  main { flex-direction: column; }
+  .panes { flex-direction: column; }
   #viewer { width: 100%; max-width: none; border: 0; border-top: 1px solid var(--line); }
   .answer-body { padding-left: 0; }
   .doc-name { max-width: none; }

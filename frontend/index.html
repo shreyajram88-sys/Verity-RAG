@@ -19,7 +19,44 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <div class="app">
+  <main id="account-screen" hidden>
+    <div class="card">
+      <img src="/static/logo.png" alt="" width="56" height="56">
+      <h2 id="account-title">Welcome to Verity</h2>
+      <p id="account-intro" class="muted"></p>
+      <form id="account-form" hidden>
+        <label data-for="login signup recover">Username
+          <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30"></label>
+        <label data-for="recover">Recovery code
+          <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX"></label>
+        <label data-for="change">Current password
+          <input name="current" type="password" autocomplete="current-password" maxlength="128"></label>
+        <label data-for="login">Password
+          <input name="password" type="password" autocomplete="current-password" maxlength="128"></label>
+        <label data-for="signup recover change">New password
+          <input name="fresh" type="password" autocomplete="new-password" maxlength="128"></label>
+        <label data-for="signup recover change">Repeat new password
+          <input name="again" type="password" autocomplete="new-password" maxlength="128"></label>
+        <label class="tick"><input id="show-passwords" type="checkbox"> Show what I type</label>
+        <p id="account-error" class="error" role="alert"></p>
+        <button id="account-submit" type="submit"></button>
+      </form>
+      <div id="code-panel" hidden>
+        <output id="recovery-code"></output>
+        <button id="copy-code" type="button">Copy</button>
+        <button id="code-saved" type="button" class="main">I've saved it</button>
+      </div>
+      <p id="account-links">
+        <button type="button" class="link" data-mode="signup">Create an account</button>
+        <button type="button" class="link" data-mode="login">I have an account</button>
+        <button type="button" class="link" data-mode="recover">Forgot password?</button>
+        <button type="button" class="link" data-mode="cancel">Cancel</button>
+      </p>
+      <p id="cookie-note" class="hint">Verity uses one essential cookie, to keep you logged in. There are no tracking or advertising cookies.</p>
+    </div>
+  </main>
+
+  <div class="app" hidden>
     <aside aria-label="Documents">
       <div class="brand">
         <img src="/static/logo.png" alt="" width="42" height="42">
@@ -46,6 +83,12 @@
       <p id="history-empty" class="hint">Your chats will be kept here.</p>
       <ul id="history"></ul>
 
+      <div class="account">
+        <span>Logged in as <strong id="who"></strong></span>
+        <button id="change-password" type="button" class="link">Change password</button>
+        <button id="log-out" type="button" class="link">Log out</button>
+      </div>
+
       <dl class="system">
         <dt>Storage:</dt><dd id="storage">–</dd>
         <dt>Database:</dt><dd id="database">–</dd>
@@ -71,7 +114,7 @@
         </div>
       </header>
 
-      <main>
+      <div class="panes">
         <section id="chat" aria-label="Questions and answers">
           <div id="messages" aria-live="polite">
           </div>
@@ -113,7 +156,7 @@
           </div>
           <p id="viewer-source" class="viewer-foot"></p>
         </section>
-      </main>
+      </div>
     </div>
   </div>
   <script src="/static/app.js" defer></script>
