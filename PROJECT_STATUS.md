@@ -334,5 +334,7 @@ Known faults:
 - Asked for consolidated goodwill, the app added "an increase of ₹444 crore". That is the acquisitions part; the change is ₹2,011 crore.
 - "An increase of X" is now checked like "increased by X": the cited source must itself give X as the change.
 - All 124 scored questions, same model drafts with and without the check: no answer changed (67 of 76 figure questions right, 84 of 91 answered, 33 of 33 correctly declined). Earlier the same day 85 were answered; the difference is there without the check too, so it did not cause it.
-- Not caught: changes given only as a percentage, and other wrong meanings of a figure that is in the source.
-- 359 tests pass.
+- Percentages too: "grew by 8.6%" is kept only if the cited source gives 8.6% as a change, in its wording or under a heading such as "% change". A share, margin or level does not count.
+- Percentage check: the same 124 drafts replayed, no answer changed. Of 155 passages in the PDFs that state a percentage change, 154 are accepted; the other is jumbled chart text, not a sentence.
+- Not caught: a real change given for the wrong item, year or direction when the wording does not show it, and other wrong meanings of a figure that is in the source.
+- 378 tests pass.

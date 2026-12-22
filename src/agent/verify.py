@@ -30,6 +30,16 @@ _CHANGE_OF = (r"\b(?:increase|decrease|rise|growth|gain|decline|reduction|fall|d
               r"(?:\s+in(?:\s+[\w'’-]+){1,5}?)?\s+of\s+")
 _CHANGE_SIZE = re.compile(rf"{_CHANGE_OF}(?:approximately\s+|about\s+|around\s+)?(?:US)?\$?{_NUM}"
                           r"(?![\d,.]*\s*%)", re.IGNORECASE)
+# Percentages. _MOVED is what a change is called; "rose to 5%" gives a level, not a change.
+_MOVED = (r"\b(?:(?:increas|decreas|grew|grow|rose|rise|rising|fell|fall|declin|reduc|drop|gain|"
+          r"jump|surg)\w*|up|down|higher|lower)\b")
+_PERCENT = r"\(?[-−+]?\s*(\d+(?:\.\d+)?)\)?\s*(?:%|per\s?cent\b)"
+_CLAIMED_PERCENT = [re.compile(pattern, re.IGNORECASE) for pattern in (
+    rf"{_MOVED}(?:\s+(?!to\b|from\b|at\b)[\w'’-]+){{0,6}}?\s+{_PERCENT}",  # grew by 9.6%
+    rf"{_PERCENT}\s+(?:[\w-]+\s+){{0,2}}?{_MOVED}",  # a 9.6% increase
+    rf"{_MOVED}[^;()]{{0,60}}\({_PERCENT}\s*\)",  # increased by 15,660 crore (9.61%)
+)]
+_CHANGE_HEADING = re.compile(rf"{_MOVED}|\bchanges?\b|\bgrowth\b|\by-?o-?y\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -76,6 +86,31 @@ def claimed_figures(sentence: str) -> set[Decimal]:
     return numbers_in(_without_periods(sentence))
 
 
+def _percent_changes(source: Evidence) -> set[Decimal]:
+    """The percentages a source gives as changes, in prose or under a heading such as "% change"."""
+    found: set[Decimal] = set()
+    headings: list[str] = []
+    for line in source.text.splitlines():
+        cells = line.split(" | ")
+        if len(cells) > 2:
+            if not headings or any(_CHANGE_HEADING.search(cell) and not numbers_in(
+                    _without_periods(cell)) for cell in cells[1:]):
+                headings = cells
+                continue
+            for i, cell in enumerate(cells[1:], 1):
+                # A row that does not line up with the headings gets the benefit of the doubt.
+                if (len(cells) != len(headings) or _CHANGE_HEADING.search(headings[i])
+                        or _CHANGE_HEADING.search(cells[0])):
+                    found |= {abs(number) for number in numbers_in(cell)}
+        for part in re.split(r"(?<=[^\d\s])[.;]\s+|;\s+", line):
+            for match in re.finditer(_PERCENT, part, re.IGNORECASE):
+                before, after = part[max(0, match.start() - 90):match.start()], part[match.end():]
+                level = re.search(r"\b(?:to|from|at)\s*$", before)
+                if not level and _CHANGE_HEADING.search(f"{before} , {after[:40]}"):
+                    found.add(Decimal(match[1]))
+    return found
+
+
 def _change_is_consistent(sentence: str, labels: tuple[str, ...],
                           sources: dict[str, Evidence]) -> bool:
     """A change must point the right way, and its size must be given, not worked out.
@@ -94,6 +129,10 @@ def _change_is_consistent(sentence: str, labels: tuple[str, ...],
         if not any(label.startswith("F") and size in sources[label].text
                    or stated.search(sources[label].text) for label in labels):
             return False
+    claimed = {Decimal(n) for pattern in _CLAIMED_PERCENT for n in pattern.findall(text)}
+    if claimed:
+        given = set().union(*(_percent_changes(sources[label]) for label in labels))
+        return all(_supported(n, given) for n in claimed)
     return True
 
 

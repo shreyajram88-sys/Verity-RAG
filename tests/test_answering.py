@@ -371,3 +371,51 @@ CHANGES = [
 ])
 def test_a_part_of_a_change_is_not_given_as_the_change(sentence, ok):
     assert bool(check_sentences(sentence, "What was goodwill?", CHANGES)) is ok
+
+
+# How the reports give percentages: pages 78 and 33 of Infosys, the SIPRI table, and prose.
+PERCENTAGES = [
+    Evidence("F1", 287, 318, "Consolidated statement, Revenue from operations. fiscal 2026: ₹ 1,78,650 "
+             "crore; fiscal 2025: ₹ 1,62,990 crore. Change: increase of ₹ 15,660 crore (9.61%)."),
+    Evidence("F2", 80, 111, "Table. Segmental operating margin (%) Manufacturing. fiscal 2026: 22.1 %; "
+             "fiscal 2025: 19.3 %. Change: increase of 2.8 %."),
+    Evidence("E1", 78, 109, "Management's discussion and analysis | In crore\n"
+             "Particulars | Consolidated 2026 | Consolidated As a % of revenue | Consolidated 2025\n"
+             "Cost of technical sub-contractors | 15,421 | 8.6% | 12,937"),
+    Evidence("E2", 77, 108, "Particulars | Consolidated 2026 | Consolidated 2025 | % change\n"
+             "Revenue | 1,78,650 | 1,62,990 | 9.6\nFinance cost | 398 | 416 | (4.3)"),
+    Evidence("E3", 76, 107, "Our consolidated revenues are ₹1,78,650 crore, a growth of 9.6%. "
+             "Attrition stood at 12.4%. Utilization improved to 85.1%.\n3.1% CC growth Y-o-Y"),
+    Evidence("E4", 2, None, "Country | Spending ($ b.) 2025 | Change in spending (%) 2024-25 | "
+             "Share of world spending (%), 2025\nChina | 336 | 7.4 | 12"),
+    Evidence("E5", 1, None, "World military expenditure rose by 2.9 per cent in real terms. The "
+             "military burden rose to 2.5 per cent of GDP."),
+]
+
+
+@pytest.mark.parametrize("sentence, ok", [
+    # A share, a level or a margin given as if it were the change.
+    ("Sub-contractor costs increased by 8.6% [E1].", False),
+    ("Sub-contractor costs saw an increase of 8.6% from the previous year [E1].", False),
+    ("China's spending grew 12% in 2025 [E4].", False),
+    ("The Manufacturing margin showed 22.1% growth in fiscal 2026 [F2].", False),
+    ("Attrition fell by 12.4% [E3].", False),
+    ("The military burden increased by 2.5% [E5].", False),
+    ("Revenue increased by ₹ 15,660 crore (12.4%) [F1][E3].", False),
+    # Changes the source does give, in each of the ways it gives them.
+    ("Revenue increased by ₹ 15,660 crore (9.61%) in fiscal 2026 [F1].", True),
+    ("Consolidated revenue grew by 9.6% in fiscal 2026 [F1].", True),  # rounded
+    ("Revenue rose 9.6% [E2].", True),
+    ("Finance cost decreased by 4.3% [E2].", True),  # printed as (4.3)
+    ("This is also a 9.6% increase in the discussion [E3], with 3.1% growth in constant currency [E3].", True),
+    ("China's spending grew by 7.4% in 2025 [E4].", True),
+    ("World military spending rose by 2.9% in real terms [E5].", True),
+    ("The margin was up 2.8% [F2].", True),
+    # Not changes at all, so not this rule's business.
+    ("Sub-contractors cost 8.6% of revenue [E1].", True),
+    ("The military burden rose to 2.5% of GDP [E5].", True),
+    ("The margin increased from 19.3% to 22.1% [F2].", True),
+    ("This figure is also confirmed as 22.1% in the table showing changes from fiscal 2025 [F2].", True),
+])
+def test_a_percentage_is_only_a_change_if_the_source_says_so(sentence, ok):
+    assert bool(check_sentences(sentence, "What was it?", PERCENTAGES)) is ok
