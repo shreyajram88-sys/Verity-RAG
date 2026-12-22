@@ -59,7 +59,7 @@ def check_retrieval_models(settings) -> None:
          ("What was revenue?", "The board met in April.")])
     assert scores[0] > scores[1], "reranker ordering is wrong"
     print(f"ok    reranker on {device}")
-    sparse = next(SparseTextEmbedding("Qdrant/bm25").embed(["revenue 1,62,990"]))
+    sparse = next(SparseTextEmbedding("Qdrant/bm25", cache_dir=str(settings.data_dir / "models")).embed(["revenue 1,62,990"]))
     print(f"ok    BM25 encoder, {len(sparse.indices)} terms")
 
 

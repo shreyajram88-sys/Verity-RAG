@@ -10,6 +10,7 @@ Every test uses a temporary data folder.
 
 import base64
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -26,7 +27,7 @@ from src.agent.verify import Evidence, Sentence
 from src.api import worker
 from src.api.app import create_app
 from src.api.jobs import JobStore
-from src.config import PROJECT_ROOT, Settings
+from src.config import PROJECT_ROOT, Settings, get_settings
 from tests.test_api import FakeAnswerer, pdf_bytes
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -346,9 +347,14 @@ def test_a_narrow_window_has_a_single_scrollbar(page, site):
 
 
 @pytest.mark.skipif(os.environ.get("VERITY_E2E") != "1", reason="set VERITY_E2E=1 to run")
-def test_the_real_system_end_to_end(page, tmp_path):
+def test_the_real_system_end_to_end_without_internet(page, tmp_path):
     port = free_port()
-    environment = dict(os.environ, DATA_DIR=str(tmp_path), API_PORT=str(port), HF_HUB_OFFLINE="1")
+    shutil.copytree(get_settings().data_dir / "models", tmp_path / "models")
+    nowhere = "http://127.0.0.1:9"  # any attempt to reach the internet fails at once
+    environment = dict(os.environ, DATA_DIR=str(tmp_path), API_PORT=str(port),
+                       HTTP_PROXY=nowhere, HTTPS_PROXY=nowhere, ALL_PROXY=nowhere,
+                       NO_PROXY="127.0.0.1,localhost")
+    environment.pop("HF_HUB_OFFLINE", None)
     log = (tmp_path / "server.log").open("w", encoding="utf-8")
     server = subprocess.Popen([sys.executable, "-B", "-m", "src.api"], cwd=PROJECT_ROOT,
                               env=environment, stdout=log, stderr=subprocess.STDOUT)

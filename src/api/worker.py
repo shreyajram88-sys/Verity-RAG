@@ -9,6 +9,7 @@ import sys
 import time
 
 from src.api.jobs import MAX_ATTEMPTS, JobStore
+from src.api.logs import event, setup_logs
 from src.config import Settings, get_settings
 from src.ingestion.pipeline import IngestError, ingest as ingest_pdf
 
@@ -20,7 +21,8 @@ def process_one(store: JobStore, settings: Settings, ingest=ingest_pdf) -> bool:
     job = store.claim()
     if job is None:
         return False
-    log.info("parsing %s (attempt %d)", job.document_id, job.attempts)
+    event(log, "parsing", document=job.document_id, attempt=job.attempts)
+    start = time.perf_counter()
     try:
         report = ingest(job.path, settings.processed_dir, progress=lambda done, total:
                         store.update(job.document_id, done=done, total=total))
@@ -36,6 +38,8 @@ def process_one(store: JobStore, settings: Settings, ingest=ingest_pdf) -> bool:
                    if report.failed_pages else None)
         store.update(job.document_id, status="parsed", folder=str(report.folder),
                      warning=warning, error=None)
+        event(log, "parsed", document=job.document_id, pages=report.pages,
+              failed_pages=len(report.failed_pages), seconds=round(time.perf_counter() - start, 1))
     return True
 
 
@@ -44,6 +48,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     settings = get_settings()
+    setup_logs(settings, "worker")
     store = JobStore(settings.data_dir / "jobs.db")
     parent = int(sys.argv[1]) if sys.argv[1:] else None
     store.requeue_interrupted()

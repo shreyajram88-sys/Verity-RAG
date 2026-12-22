@@ -1,6 +1,7 @@
 """The local models: dense embeddings, BM25 term weights and the reranker."""
 
 import re
+from pathlib import Path
 
 # bge models expect this prefix on queries, not on passages.
 _QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
@@ -20,12 +21,13 @@ def _device() -> str:
 
 
 class LocalEncoder:
-    def __init__(self, model: str):
+    def __init__(self, model: str, cache: Path):
+        """`cache` keeps the BM25 files; the library's default is Temp, which gets cleaned."""
         from fastembed import SparseTextEmbedding
         from sentence_transformers import SentenceTransformer
 
         self._dense = SentenceTransformer(model, device=_device())
-        self._sparse = SparseTextEmbedding("Qdrant/bm25")
+        self._sparse = SparseTextEmbedding("Qdrant/bm25", cache_dir=str(cache))
         self.size = self._dense.get_embedding_dimension()
 
     def dense(self, texts: list[str], query: bool = False) -> list[list[float]]:

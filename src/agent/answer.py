@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from src.agent.facts import statement_facts, table_facts
 from src.agent.scope import choose_documents
 from src.agent.verify import Evidence, Sentence, check_sentences, claimed_figures
+from src.api.timing import stage
 
 NOT_FOUND = "NOT_IN_DOCUMENT"
 EVIDENCE_CHUNKS = 8
@@ -39,11 +40,14 @@ class Answerer:
         self.index, self.model = index, model
 
     def gather(self, question: str, documents: list[str] | None = None) -> list[Evidence]:
-        documents = choose_documents(question, self.index, documents)
-        statements = self.index.statement_cells(documents)
-        facts = statement_facts(question, statements)
-        hits = self.index.search(question, mode="hybrid", limit=EVIDENCE_CHUNKS,
-                                 documents=documents)
+        with stage("choose document"):
+            documents = choose_documents(question, self.index, documents)
+        with stage("statement figures"):
+            statements = self.index.statement_cells(documents)
+            facts = statement_facts(question, statements)
+        with stage("search"):
+            hits = self.index.search(question, mode="hybrid", limit=EVIDENCE_CHUNKS,
+                                     documents=documents)
         if not facts:  # other tables: only those on the pages search picked
             facts = table_facts(question, self.index.page_cells(
                 [(h.document_id, h.page) for h in hits]))
@@ -81,10 +85,12 @@ class Answerer:
         system = SYSTEM if not subject else (
             f"{SYSTEM}\n- The report is about {subject} and its group. A question about any other "
             f"company is not answered by it: reply {NOT_FOUND}.")
-        draft = self.model(system, f"{sources}\n\nQuestion: {question}")
+        with stage("model"):
+            draft = self.model(system, f"{sources}\n\nQuestion: {question}")
         if NOT_FOUND in draft or _REFUSAL.search(draft):
             return self._decline(question, evidence, "the report does not appear to say")
-        sentences = check_sentences(draft, question, evidence)
+        with stage("check"):
+            sentences = check_sentences(draft, question, evidence)
         lost_figures = claimed_figures(draft) and not any(
             claimed_figures(s.text) for s in sentences)
         if not sentences or lost_figures:

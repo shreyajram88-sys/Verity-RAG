@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=100, ge=1)
     max_pages: int = Field(default=1000, ge=1)
     max_queued: int = Field(default=5, ge=1)
-    max_chat_queue: int = Field(default=8, ge=1)
+    max_chat_queue: int = Field(default=20, ge=1)
 
     data_dir: Path = Path("C:/verity-data")
     uploads_dir: Path | None = None

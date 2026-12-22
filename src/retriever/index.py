@@ -271,5 +271,5 @@ def open_index(rerank: bool = True) -> Index:
     settings = get_settings()
     client = (QdrantClient(url=settings.qdrant_url) if settings.qdrant_mode == "server"
               else QdrantClient(path=str(settings.qdrant_path)))
-    return Index(client, settings.database_path, LocalEncoder(settings.embedding_model),
+    return Index(client, settings.database_path, LocalEncoder(settings.embedding_model, settings.data_dir / "models"),
                  LocalReranker(settings.reranker_model) if rerank else None)

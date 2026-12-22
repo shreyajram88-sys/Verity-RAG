@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
@@ -34,6 +35,8 @@ from src.agent.scope import named_documents
 from src.api.highlight import find_evidence, mark_page
 from src.api.history import History
 from src.api.jobs import JobStore
+from src.api.logs import event, request_id
+from src.api.timing import collect
 from src.config import LOCAL_HOSTS, PROJECT_ROOT, Settings, get_settings
 
 log = logging.getLogger("verity.api")
@@ -234,7 +237,14 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
             return sorry([d for d in missing if not named or d["document_id"] in named]), None
         return None, [i for i in history.last_answered(question.chat_id) if available(i)] or None
 
-    def respond(answerer, question: Question, first: list[str] | None):
+    def respond(answerer, question: Question, first: list[str] | None, asked: float):
+        """The result, how long it waited its turn, and the time each step took."""
+        waited = round((time.perf_counter() - asked) * 1000)
+        with collect() as steps:
+            result = _best(answerer, question, first)
+        return result, waited, steps
+
+    def _best(answerer, question: Question, first: list[str] | None):
         result = answerer.answer(question.question, first)
         if result.abstained and first and not question.document_ids:
             wider = answerer.answer(question.question, None)  # perhaps another PDF knows
@@ -277,6 +287,23 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                 request.url.path.endswith("/file"):
             response.headers["Content-Security-Policy"] = _POLICY
         response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.middleware("http")
+    async def log_request(request: Request, call_next):
+        """Give each request an id, returned to the browser and written with all its log lines."""
+        identity, start = uuid.uuid4().hex[:12], time.perf_counter()
+        request.state.id = identity
+        token = request_id.set(identity)
+        try:
+            response = await call_next(request)
+        finally:
+            request_id.reset(token)
+        response.headers["X-Request-ID"] = identity
+        if not request.url.path.startswith("/static"):
+            event(log, "request", request_id=identity, method=request.method,
+                  path=request.url.path, status=response.status_code,
+                  ms=round((time.perf_counter() - start) * 1000))
         return response
 
     app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
@@ -405,12 +432,18 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         if state.chats >= settings.max_chat_queue:
             raise HTTPException(429, "too many questions are waiting; try again shortly")
         state.chats += 1
+        identity, asked = request.state.id, time.perf_counter()
+
+        def record(outcome: str, waited: int = 0, steps: dict | None = None, documents=()) -> None:
+            event(log, "answer", request_id=identity, outcome=outcome, waited_ms=waited,
+                  steps_ms=steps or {}, documents=sorted(set(documents)),
+                  ms=round((time.perf_counter() - asked) * 1000))
 
         async def stream():
             try:
                 apology, first = plan(body)
-                result = None if apology else await asyncio.wait_for(
-                    state.engine.run(lambda a: respond(a, body, first)), CHAT_TIMEOUT)
+                result, waited, steps = (None, 0, {}) if apology else await asyncio.wait_for(
+                    state.engine.run(lambda a: respond(a, body, first, asked)), CHAT_TIMEOUT)
                 if result and result.abstained and not body.document_ids:
                     # Better than "not found" when the question names a PDF that was deleted.
                     lost = deleted(history.documents())
@@ -418,6 +451,7 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                     if named:
                         apology = sorry([d for d in lost if d["document_id"] in named])
                 if apology:
+                    record("unavailable", waited, steps)
                     yield _event("unavailable", {"message": apology})
                     yield _event("done", {})
                     return
@@ -429,16 +463,21 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                 sources = [{"label": c.label, "page": c.page, "printed_page": c.printed_page,
                             "document_id": c.document_id, "figures": c.figures}
                            for c in result.citations]
+                record("not found" if result.abstained else "answered", waited, steps,
+                       [s["document_id"] for s in sources])
                 yield _event("sources", sources)
                 yield _event("saved", remember(body, result, sources))
                 yield _event("done", {})
             except ModelUnavailable as error:
+                record("model unavailable")
                 yield _event("error", {"message": str(error)})
             except TimeoutError:
+                record("timed out")
                 yield _event("error", {"message": "the answer took too long"})
             except Exception:
-                log.exception("chat failed")
-                yield _event("error", {"message": "something went wrong; see the server log"})
+                log.exception("chat failed", extra={"details": {"request_id": identity}})
+                yield _event("error", {
+                    "message": f"something went wrong (reference {identity}, in the log)"})
             finally:
                 state.chats -= 1
 

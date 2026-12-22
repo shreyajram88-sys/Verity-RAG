@@ -1,85 +1,109 @@
 # Verity RAG
 
-A local, zero-cost question-answering application for financial and technical PDFs, with page citations.
+Ask questions about your own PDFs and get short answers that name the page they came from. Everything runs on this computer: no paid services, no account, and no internet once it is set up.
 
-**Current stage: Phase 2 (ingestion) built; tables scored 80% on the latest random sample, below the 90% target** (see `PROJECT_STATUS.md`). Search, cited answering and the API (Phases 3 to 5) are built. The web page (Phase 6) is built. The plan is in [docs/REVISED_PLAN.md](docs/REVISED_PLAN.md); it supersedes the older files in `docs/`.
+## Everyday use
 
-## Rules
-
-- No paid APIs. Models run locally (Ollama and Hugging Face downloads).
-- Version control is local Git only.
-- Smart App Control is on: run tools as `python -m <tool>` and check for blocks after every install.
-
-## Setup
-
-Run from the project root. Python 3.13 and [Ollama](https://ollama.com) with `qwen3.5:4b` are required.
+**Start it** from this folder in PowerShell. It checks that everything is ready, starts the app and opens the page:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.lock.txt
+.\.venv\Scripts\python.exe -m scripts.start
 ```
+
+**Stop it** by pressing Ctrl+C in that window. The address is <http://127.0.0.1:8000>.
+
+- **Add a PDF** by dropping it on the page. A long report takes several minutes to read.
+- **Ask in full sentences.** Each question is read on its own, so "and the year before?" will not work.
+- **Tick PDFs** to search only those. Otherwise the app picks the one that fits the question.
+- **New chat** starts a separate conversation. Chats stay in the list, even if you delete their PDF.
+- **Click a page number** to see that page with the matching text highlighted.
+
+**Check the page before relying on an answer.** The app checks that figures and citations exist in the source, but it cannot tell whether a figure means what the answer says.
+
+## Backup and restore
+
+Stop the app first.
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.check_env
+.\.venv\Scripts\python.exe -m scripts.backup save
 ```
+
+This writes a dated file to `C:\verity-backups`. To bring one back:
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.smoke_models
+.\.venv\Scripts\python.exe -m scripts.backup restore C:\verity-backups\NAME.zip
 ```
+
+Restoring moves your current data to a dated folder beside `C:\verity-data` and never deletes it. A backup contains your PDFs and questions and is not encrypted.
+
+## Setting up from scratch
+
+You need Windows, [Python 3.13](https://www.python.org/downloads/), [Ollama](https://ollama.com), about 12 GB of free space and, for good speed, an NVIDIA graphics card. Run these from the project folder.
+
+1. Get the language model (3.3 GB):
+
+   ```powershell
+   ollama pull qwen3.5:4b
+   ```
+
+2. Create the Python environment and install the exact package versions (about 5.5 GB):
+
+   ```powershell
+   python -m venv .venv
+   ```
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install -r requirements.lock.txt
+   ```
+
+3. Download the search and reading models, and test each one:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m scripts.smoke_models
+   ```
+
+4. Start it:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m scripts.start
+   ```
+
+To add every PDF in `data\sample_documents` at once, run this in a second window while the app is running:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\python.exe -m scripts.add_defaults
 ```
 
-## Ingest a report
+## If something goes wrong
 
-```powershell
-.\.venv\Scripts\python.exe -m src.ingestion.pipeline data\sample_documents\infosys_annual_report.pdf
-```
+| What you see | What to do |
+|---|---|
+| "Ollama is not running" | Open Ollama from the Start menu and start the app again. |
+| "An Application Control policy has blocked this file" | Windows Smart App Control could not confirm a file. Wait a minute and try again. If it keeps happening, run `.\.venv\Scripts\python.exe -m scripts.check_env` to see which file. |
+| "Something went wrong (reference …)" | Search for the reference in `C:\verity-data\logs\verity.jsonl`. |
+| A PDF says "Failed" | The reason is shown beside it. Password-protected and damaged files cannot be read. |
+| Answers are slow | Plug the laptop in. On battery an answer takes about twice as long. |
 
-```powershell
-.\.venv\Scripts\python.exe -m scripts.check_tables
-```
+## What it does not do
 
-## Index and compare search
+- It does not read charts or pictures, only text and tables. Scanned pages are read by OCR but cannot be highlighted.
+- It works out changes only from table rows it can identify. Unusual tables are often declined.
+- It has no login. It accepts connections from this computer only, and anyone using this computer can open it.
+- One question is answered at a time; others wait their turn.
+- It has been measured mostly on one annual report. See `PROJECT_STATUS.md` for scores and known faults.
 
-```powershell
-.\.venv\Scripts\python.exe -m scripts.index_report
-```
+## For developers
 
-```powershell
-.\.venv\Scripts\python.exe -m scripts.eval_retrieval
-```
+| Command (`.\.venv\Scripts\python.exe -m …`) | Purpose |
+|---|---|
+| `pytest` | All tests, including the page in your installed Microsoft Edge |
+| `scripts.load_test` | Ten users at once against the running app |
+| `scripts.eval_answers`, `scripts.eval_retrieval` | Score answers and search (stop the app first) |
+| `scripts.check_tables` | Compare extracted table figures with hand-read ones |
+| `scripts.check_env` | Import every library and look for Windows blocks |
 
-## Ask a question
+Set `$env:VERITY_E2E="1"` before `pytest tests/test_e2e.py` to include one run with the real models and the internet cut off.
 
-Ollama must be running.
+Code is in `src`: `ingestion` (PDF to text and tables), `retriever` (search), `agent` (answers and checks), `api` (server, chats, highlighting, logs) and `eval` (scoring). The page is in `frontend`. Settings are listed in [.env.example](.env.example). Data is in `C:\verity-data`, outside OneDrive. Logs there hold timings and errors, never your questions.
 
-```powershell
-.\.venv\Scripts\python.exe -m src.agent.answer "What was consolidated revenue in fiscal 2026?"
-```
-
-```powershell
-.\.venv\Scripts\python.exe -m scripts.eval_answers
-```
-
-## Run the API
-
-Ollama must be running. The API listens on this machine only, and starts the ingestion worker itself.
-
-```powershell
-.\.venv\Scripts\python.exe -m src.api
-```
-
-Then open http://127.0.0.1:8000 to upload PDFs and ask questions. Endpoints (listed at `/docs`): `GET /health`, `POST /documents`, `GET /documents`, `DELETE /documents/{id}`, `GET /documents/{id}/pages/{n}.png` and `POST /chat` (server-sent events).
-
-## Browser tests
-
-`python -m pytest` includes workflow tests in your installed Microsoft Edge, using stand-in models. To also run the real server and models (Ollama running, about a minute):
-
-```powershell
-$env:VERITY_E2E="1"; .\.venv\Scripts\python.exe -m pytest tests/test_e2e.py
-```
-
-## Configuration
-
-Defaults work without a `.env` file. See [.env.example](.env.example) for the settings. Uploads, processed files, vectors and the database go to `C:\verity-data`, outside OneDrive.
+Rules: no paid services, local Git only, and run tools as `python -m <tool>` because Smart App Control may block unsigned programs.
