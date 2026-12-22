@@ -371,3 +371,8 @@ Known faults:
 - 124 questions: 67 of 76 figure questions right, 84 of 91 answered, 33 of 33 correctly declined. No answer changed because of this check.
 - Not caught: names it does not know, two kinds of cost confused with each other when neither is named clearly, and a sentence that names both amounts beside one figure.
 - 508 tests pass.
+
+### Username, not email (22 December 2026)
+
+- The login, sign-up and forgot-password forms say that the username is not an email. Typing an email gives a clear message at once, without using up a login try.
+- 509 tests pass.

@@ -230,6 +230,32 @@ def test_signing_up_leaving_and_coming_back_to_your_own_pdfs(page, site):
     expect(row(page, "mine.pdf")).to_contain_text("Ready")
 
 
+def test_an_email_is_not_mistaken_for_the_username(page, site):
+    page.context.clear_cookies()
+    page.goto(site.url)
+    sent = []
+    page.on("request", lambda request: sent.append(request.url) if request.method == "POST" else None)
+    note, error = page.locator("#username-note"), page.locator("#account-error")
+    expect(note).to_have_text("This is your Verity username, not your email.")
+    fill(page, username="ravi@example.com", password=PASSWORD)
+    page.get_by_role("button", name="Log in").click()
+    expect(error).to_contain_text("not your email")
+
+    page.get_by_role("button", name="Forgot password?").click()
+    expect(note).to_have_text("This is your Verity username, not your email.")
+    fill(page, username="ravi@example.com", code="AAAA", fresh=PASSWORD, again=PASSWORD)
+    page.get_by_role("button", name="Set new password").click()
+    expect(error).to_contain_text("not your email")
+
+    page.get_by_role("button", name="I have an account").click()
+    page.get_by_role("button", name="Create an account").click()
+    expect(note).to_have_text("Choose any name you like, but not your email.")
+    fill(page, username="ravi@example.com", fresh=PASSWORD, again=PASSWORD)
+    page.get_by_role("button", name="Create account").click()
+    expect(error).to_contain_text("can't be an email")
+    assert sent == []  # a wrong kind of name does not use up a try
+
+
 def test_changing_the_password_and_losing_the_login(page, site):
     page.goto(site.url)
     page.get_by_label("Your question").fill("half typed")

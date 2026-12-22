@@ -665,6 +665,9 @@ function showAccount(next, first = false) {
     ? "Create the first account. It receives the chats already here and looks after the shared PDFs."
     : screen.intro;
   byId("account-submit").textContent = screen.button;
+  byId("username-note").textContent = mode === "signup"
+    ? "Choose any name you like, but not your email."
+    : "This is your Verity username, not your email.";
   byId("account-error").textContent = "";
   for (const label of form.querySelectorAll("[data-for]")) {
     label.hidden = !label.dataset.for.split(" ").includes(mode);
@@ -724,6 +727,13 @@ form.addEventListener("submit", async (event) => {
     return;
   }
   const username = field("username").value;
+  if (mode !== "change" && username.includes("@")) {  // usernames never contain one
+    error.textContent = mode === "signup"
+      ? "Your username can't be an email. Please choose a name without the @ sign."
+      : "That looks like an email. Please use your Verity username, not your email.";
+    field("username").focus();
+    return;
+  }
   const requests = {
     login: () => post("/account/login", { username, password: field("password").value }),
     signup: () => post("/account", { username, password: field("fresh").value, invite: invited() }),
