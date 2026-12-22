@@ -361,5 +361,13 @@ Known faults:
 - `src/agent/ownership.py` also compares what a figure measures: money or a percentage, and for percentages whether it is a share of GDP, of world spending, of revenue, or a change.
 - Built from the PDFs: 533 of 540 mixed-up table statements caught, 24 of 24 mixed-up sentences caught, 0 of 197 true ones rejected. Most of these come from the SIPRI tables.
 - 124 questions: 67 of 76 figure questions right, 84 of 91 answered, 33 of 33 correctly declined. No answer changed because of this check.
-- Not caught: other mix-ups of measure where both are amounts, such as revenue given as profit, unless the names or years show it.
-- 480 tests pass.
+- 480 tests passed at this point.
+
+### One amount given as another, such as revenue as profit (22 December 2026)
+
+- `src/agent/measures.py` recognises the usual names: revenue, gross / operating / before-tax / net profit, total and other income, costs, tax, dividends, cash flow, assets, liabilities, equity, earnings per share. A sentence is dropped when the source gives the figure under a clearly different one.
+- Real case: asked for operating profit, the model gave profit before tax "often referred to as operating profit in this context". Now dropped.
+- Built from the Infosys tables: 1,251 of 1,251 mixed-up statements caught, 0 of 579 true ones rejected. These only use names the check knows, so real use will be lower.
+- 124 questions: 67 of 76 figure questions right, 84 of 91 answered, 33 of 33 correctly declined. No answer changed because of this check.
+- Not caught: names it does not know, two kinds of cost confused with each other when neither is named clearly, and a sentence that names both amounts beside one figure.
+- 508 tests pass.

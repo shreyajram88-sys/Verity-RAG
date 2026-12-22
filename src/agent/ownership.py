@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
+from src.agent.measures import differ, measures, misnamed
 from src.eval.metrics import numbers_in
 
 _MONTH = ("(?:January|February|March|April|May|June|July|August|September|October|November|December)")
@@ -86,6 +87,7 @@ class Figure:
     columns: frozenset[frozenset[str]] = frozenset()  # what else the table has columns for
     earlier: bool = False
     unit: str = ""  # "money" or "percent"
+    amount: frozenset[str] = frozenset()  # revenue, net profit and so on, where it is named
     share_of: str = ""  # "gdp", "world", "revenue", or "change" for a percentage change
 
 
@@ -248,7 +250,7 @@ def _described(text: str) -> list[tuple[Figure, tuple[str, ...]]]:
         share_of = _share_of(text, start, end, max([left, *(s[2] for s in spots[:n])]),
                              min([len(text), *(s[1] for s in spots[n + 1:])])) if unit == "percent" else ""
         described.append((Figure(value, (_names(scope),), about, since, change, way, earlier=earlier,
-                                 unit=unit, share_of=share_of),
+                                 unit=unit, share_of=share_of, amount=measures(clause)),
                           (clause, scope, text)))
     return described
 
@@ -297,7 +299,8 @@ def _in_table(headings: list[str], rows: list[list[str]]) -> Iterable[Figure]:
             unit, share_of = _column_measure(label, heading)
             yield from (Figure(abs(n), (_label_words(label), _label_words(heading)), years, since, change, way,
                                table=True, part=(total_row, total_column), columns=named,
-                               unit=unit, share_of=share_of) for n in numbers_in(cell))
+                               unit=unit, share_of=share_of,
+                               amount=measures(label) or measures(heading)) for n in numbers_in(cell))
 
 
 def figures_in(source: str) -> list[Figure]:
@@ -311,9 +314,11 @@ def figures_in(source: str) -> list[Figure]:
         years = sorted({year for year, _ in given})
         way = _way_near(stated, len(stated), len(stated)) if stated else ""
         unit = "money" if "₹" in levels else "percent" if re.search(r"\d\s?%", levels) else ""
-        return [Figure(Decimal(v.replace(",", "")), owners, frozenset([y]), table=True, unit=unit)
+        amount = measures(fact[1])
+        return [Figure(Decimal(v.replace(",", "")), owners, frozenset([y]), table=True, unit=unit, amount=amount)
                 for y, v in given] + [
-            Figure(n, owners, frozenset(years[-1:]), frozenset(years[:-1]), True, way, table=True)
+            Figure(n, owners, frozenset(years[-1:]), frozenset(years[:-1]), True, way, table=True,
+                   amount=amount)
             for n in numbers_in(stated)]
     found: list[Figure] = []
     headings: list[str] = []
@@ -367,6 +372,9 @@ def _same(claimed: Decimal, given: Decimal) -> bool:
 def _measures_the_same(claim: Figure, texts: tuple[str, ...], figure: Figure) -> bool:
     """Not a share where the source gives an amount, nor a share of something else."""
     if claim.unit and figure.unit and claim.unit != figure.unit:
+        return False
+    said = next(filter(None, map(measures, texts)), frozenset())  # the nearest words that name an amount
+    if differ(said, figure.amount) or misnamed(texts[0], figure.amount):
         return False
     if claim.unit != "percent" or not figure.share_of:
         return True
