@@ -278,3 +278,19 @@ Where the mockup claimed things the app does not do, real values are shown: "Sta
 - In a chat, a follow-up tries the PDF the chat has been about first, then the others. A named or ticked PDF takes priority. Each question is still read on its own.
 - Checked live with one question per PDF (Infosys, SIPRI, AI Index, Musk interview). 255 tests pass, 1 optional skipped.
 - Windows: Smart App Control blocked a PyTorch file once (22 December, 19:41); it loaded again seconds later. Python also failed to launch once at 19:55 and worked on retry.
+
+## Phase 7 — hardening and release (22 December 2026): complete
+
+- Logs: `C:\verity-data\logs\verity.jsonl` and `worker.jsonl`, one JSON object per line, with a request ID and the time of each step. Questions and answers are not logged. At most five files of 5 MB each.
+- Ten users at once with the real models: 10 of 10 right, no errors, 48 s in all, last answer after 46 s (laptop on battery). Answers are produced one at a time.
+- Backup: 102 MB in 7 s. Restored to another folder: same chats, PDFs and figures, and 10 of 10 answers identical.
+- Offline: the real app read a PDF and answered with every route to the internet blocked. The BM25 files moved from Windows' Temp folder to `C:\verity-data\models`.
+- Clean start: README followed in a new copy with a new environment (install 209 s from cached downloads, ready in 22 s, correct answer). The Hugging Face models already on this computer were reused, so that download was not repeated.
+- 272 tests pass; the one optional real-model test also passed. No Windows block since 19:41.
+- Docker Compose (optional in the plan) was not done; Docker is not installed.
+
+Answer check: of 124 scored questions, 99 answers were identical to the day before, 13 reworded with the same figures, 12 different. For ten of the changed ones, the previous day's code gives the same answers today from identical evidence, so the code did not cause it. Ollama had restarted in between; the exact reason is unknown.
+
+Known faults:
+- An added second sentence can be wrong even when the first is right. Example: technical sub-contractors, fiscal 2025, where the consolidated ₹12,937 crore is also called the standalone figure (it is ₹19,353 crore).
+- The earlier limits still stand: tables scored 80% on a random sample against a 90% target, and new PDFs have only been spot-checked.

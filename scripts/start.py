@@ -100,7 +100,7 @@ def main() -> int:
         return 1
     if missing := missing_models(settings):
         print(f"First start: these models will be downloaded once ({', '.join(missing)}).")
-    print("Starting Verity RAG. This takes about 10 to 20 seconds…")
+    print("Starting Verity RAG. This takes about 20 seconds…")
     threading.Thread(target=_open_when_ready, args=(url,), daemon=True).start()
     serve()
     return 0
