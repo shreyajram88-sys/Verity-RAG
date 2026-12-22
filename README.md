@@ -108,4 +108,4 @@ Set `$env:VERITY_E2E="1"` before `pytest tests/test_e2e.py` to include one run w
 
 Code is in `src`: `ingestion` (PDF to text and tables), `retriever` (search), `agent` (answers and checks), `api` (server, chats, highlighting, logs) and `eval` (scoring). The page is in `frontend`. Settings are listed in [.env.example](.env.example). Data is in `C:\verity-data`, outside OneDrive. Logs there hold timings and errors, never your questions.
 
-Rules: no paid services, local Git only, and run tools as `python -m <tool>` because Smart App Control may block unsigned programs.
+Rules: no paid services, no GitHub Actions, and run tools as `python -m <tool>` because Smart App Control may block unsigned programs.
