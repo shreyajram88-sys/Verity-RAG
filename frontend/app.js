@@ -585,5 +585,27 @@ async function loadHistory() {
 
 byId("new-chat").addEventListener("click", newChat);
 
+// Installing as an app. The button appears only when the browser offers it.
+let installOffer = null;
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  if (localStorage.getItem("install-hidden")) return;
+  installOffer = event;
+  byId("install").hidden = false;
+});
+window.addEventListener("appinstalled", () => { byId("install").hidden = true; });
+byId("install-app").addEventListener("click", () => {
+  byId("install").hidden = true;
+  installOffer.prompt();
+});
+byId("install-hide").addEventListener("click", () => {
+  byId("install").hidden = true;
+  localStorage.setItem("install-hidden", "yes");
+});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});  // the page works without it
+}
+
 newChat();
 refresh().then(loadHistory);

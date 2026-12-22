@@ -105,7 +105,8 @@ def site(tmp_path):
         thread.start()
     while not server.started:
         time.sleep(0.05)
-    yield SimpleNamespace(url=f"http://127.0.0.1:{port}", answerer=answerer)
+    yield SimpleNamespace(url=f"http://127.0.0.1:{port}", answerer=answerer, server=server,
+                          thread=threads[0])
     stop.set()
     server.should_exit = True
     for thread in threads:
@@ -164,6 +165,82 @@ def test_upload_ask_open_the_cited_page_and_delete(page, site):
     expect(row(page, "report.pdf")).to_contain_text("Confirm delete")
     row(page, "report.pdf").get_by_role("button").click()
     expect(page.locator("#documents li")).to_have_count(0)
+
+
+def service_worker_ready(page):
+    page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+    page.reload()
+    assert page.evaluate("navigator.serviceWorker.controller !== null")
+
+
+def test_edge_finds_the_app_installable(browser, tmp_path, site):
+    # A real profile, because private windows can never install apps.
+    context = browser.browser_type.launch_persistent_context(str(tmp_path / "edge"), channel="msedge")
+    try:
+        page = context.pages[0]
+        page.goto(site.url)
+        service_worker_ready(page)
+        devtools = context.new_cdp_session(page)
+        manifest = devtools.send("Page.getAppManifest")
+        errors = devtools.send("Page.getInstallabilityErrors")["installabilityErrors"]
+    finally:
+        context.close()
+    assert manifest["url"].endswith("/manifest.json") and manifest["errors"] == []
+    assert errors == []
+
+
+def test_the_service_worker_leaves_uploads_answers_and_data_alone(page, site):
+    page.goto(site.url)
+    service_worker_ready(page)
+    add(page, "report.pdf", pdf_bytes())
+    expect(row(page, "report.pdf")).to_contain_text("Ready", timeout=15000)
+    ask(page, "What was revenue?")
+    expect(page.locator(".answer")).to_contain_text("Revenue was 5 crore")
+    page.get_by_role("button", name="p. 31").click()
+    expect_page_image(page)
+    kept = page.evaluate("""async () => {
+        const paths = [];
+        for (const name of await caches.keys())
+            for (const request of await (await caches.open(name)).keys())
+                paths.push(new URL(request.url).pathname);
+        return paths; }""")
+    assert "/" in kept and "/static/app.js" in kept
+    assert not [p for p in kept if p.startswith(("/chat", "/documents", "/health"))]
+    row(page, "report.pdf").get_by_role("button").click()
+    row(page, "report.pdf").get_by_role("button").click()
+    expect(page.locator("#documents li")).to_have_count(0)
+
+
+def test_the_page_still_opens_when_verity_is_not_running(page, site):
+    page.goto(site.url)
+    service_worker_ready(page)
+    site.server.should_exit = True
+    site.thread.join(10)
+    page.reload()
+    expect(page.locator("#health")).to_contain_text("cannot be reached")
+
+
+def test_the_install_button_shows_only_when_offered_and_can_be_dismissed(page, site):
+    offer = """() => {
+        const event = new Event("beforeinstallprompt", { cancelable: true });
+        event.prompt = () => { window.prompted = true; return Promise.resolve(); };
+        event.userChoice = Promise.resolve({ outcome: "accepted" });
+        window.dispatchEvent(event); }"""
+    page.goto(site.url)
+    install = page.get_by_role("button", name="Install app")
+    expect(install).to_be_hidden()
+    page.evaluate(offer)
+    expect(install).to_be_visible()
+    install.click()
+    expect(install).to_be_hidden()
+    assert page.evaluate("window.prompted") is True
+
+    page.evaluate(offer)
+    page.get_by_role("button", name="Not now").click()
+    expect(install).to_be_hidden()
+    page.reload()
+    page.evaluate(offer)
+    expect(install).to_be_hidden()  # it does not nag
 
 
 def test_abstaining_and_searching_only_the_ticked_document(page, site):

@@ -302,3 +302,10 @@ Known faults:
 - All 124 scored questions, same model drafts with and without the check: no answer changed (67 of 76 figure questions right, 85 of 91 answered, 33 of 33 correctly declined).
 - Not caught: sentences that name both kinds, and sources or columns that do not say which kind they are.
 - 288 tests pass.
+
+## Installable app (PWA, 22 December 2026)
+
+- `manifest.json`, `sw.js` and the icons are served from the root. Edge reports no installability problems. Icons are drawn by `python -m scripts.make_icons`.
+- The service worker keeps only the page's own files and always tries the server first. Uploads, answers, chats and PDF pages are never stored.
+- The server still accepts connections from this computer only, so phones cannot open or install it, and a shared link shows no preview.
+- 302 tests pass.

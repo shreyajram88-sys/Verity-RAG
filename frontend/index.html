@@ -4,6 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Verity RAG</title>
+  <meta name="description" content="Ask questions about your own PDFs and get answers that name the page they came from.">
+  <meta name="theme-color" content="#0F1111">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Verity RAG">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Verity RAG">
+  <meta property="og:title" content="Verity RAG — Financial &amp; Technical Document QA">
+  <meta property="og:description" content="Ask questions about your own PDFs and get answers that name the page they came from.">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="/static/logo.png">
   <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -48,6 +59,10 @@
           <span class="muted">Workspace</span>
           <strong id="workspace-title">All documents</strong>
           <span id="active-count" class="pill">0 documents active</span>
+          <span id="install" hidden>
+            <button id="install-app" type="button">Install app</button>
+            <button id="install-hide" type="button" class="bare" aria-label="Not now">×</button>
+          </span>
         </div>
         <div class="method-line">
           <span class="muted">Search method:</span>

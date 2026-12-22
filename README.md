@@ -10,6 +10,8 @@ Ask questions about your own PDFs and get short answers that name the page they 
 .\.venv\Scripts\python.exe -m scripts.start
 ```
 
+**Install it as an app** (optional): in Edge or Chrome on this computer, click **Install app** at the top of the page. It opens in its own window, but Verity still has to be started first with the command above.
+
 **Stop it** by pressing Ctrl+C in that window. The address is <http://127.0.0.1:8000>.
 
 - **Add a PDF** by dropping it on the page. A long report takes several minutes to read.

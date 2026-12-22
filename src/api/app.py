@@ -43,6 +43,11 @@ log = logging.getLogger("verity.api")
 CHAT_TIMEOUT = 240
 _CHUNK = 1024 * 1024
 FRONTEND = PROJECT_ROOT / "frontend"
+# Files that make the page installable. They must be at the root: a service worker only
+# covers the folder it is served from. Types are given because Windows can change them.
+_APP_FILES = {"manifest.json": "application/manifest+json", "sw.js": "application/javascript",
+              "icon-192.png": "image/png", "icon-512.png": "image/png",
+              "icon-maskable-512.png": "image/png", "apple-touch-icon.png": "image/png"}
 # The page loads only its own files.
 _POLICY = ("default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
            "object-src 'none'")
@@ -311,6 +316,18 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
     @app.get("/", include_in_schema=False)
     async def page():
         return FileResponse(FRONTEND / "index.html")
+
+    def add_app_file(name: str, kind: str) -> None:
+        headers = {"Cache-Control": "no-cache"}
+        if name == "sw.js":
+            headers["Service-Worker-Allowed"] = "/"
+
+        @app.get(f"/{name}", include_in_schema=False)
+        async def app_file():
+            return FileResponse(FRONTEND / name, media_type=kind, headers=headers)
+
+    for name, kind in _APP_FILES.items():
+        add_app_file(name, kind)
 
     def known(document_id: str):
         job = store.get(document_id)
