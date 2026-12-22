@@ -188,12 +188,12 @@ def test_everything_private_needs_a_login(world):
 
 def test_signing_up_logs_in_with_a_protected_cookie(world):
     asha, _ = world
-    assert asha.get("/account").json() == {"username": None, "first": True}
+    assert asha.get("/account").json() == {"username": None, "first": True, "invite": None}
     made = join(asha, "Asha")
     cookie = made.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie and "path=/" in cookie
     assert len(made.json()["recovery_code"]) >= 19
-    assert asha.get("/account").json() == {"username": "Asha", "first": False}
+    assert asha.get("/account").json() == {"username": "Asha", "first": False, "invite": None}
     listed = asha.get("/documents")
     assert listed.status_code == 200 and listed.headers["cache-control"] == "no-store"
 

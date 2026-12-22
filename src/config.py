@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     qdrant_mode: Literal["embedded", "server"] = "embedded"
     qdrant_url: str = "http://127.0.0.1:6333"
 
+    # The secure link other devices use, such as https://laptop.name.ts.net. Empty: none.
+    public_url: str = ""
     api_port: int = Field(default=8000, ge=1, le=65535)
     max_upload_mb: int = Field(default=100, ge=1)
     max_pages: int = Field(default=1000, ge=1)
@@ -73,6 +75,18 @@ class Settings(BaseSettings):
         parsed = urlparse(normalized)
         if parsed.scheme not in {"http", "https"} or parsed.hostname not in LOCAL_HOSTS:
             raise ValueError("Service URLs must be http(s) on localhost")
+        return normalized
+
+    @field_validator("public_url")
+    @classmethod
+    def require_secure_link(cls, value: str) -> str:
+        """Passwords travel over this link, so it has to be https, with nothing after the name."""
+        normalized = value.strip().rstrip("/").lower()
+        if not normalized:
+            return ""
+        parsed = urlparse(normalized)
+        if not parsed.hostname or normalized != f"https://{parsed.netloc}" or "@" in parsed.netloc:
+            raise ValueError("PUBLIC_URL must look like https://name.example.ts.net")
         return normalized
 
     @model_validator(mode="after")

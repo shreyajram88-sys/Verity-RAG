@@ -7,6 +7,7 @@ All index and model work runs on a single "engine" thread, one task at a time.
 import asyncio
 import hashlib
 import json
+import hmac
 import logging
 import os
 import re
@@ -25,7 +26,7 @@ from urllib.parse import urlparse
 import httpx
 import pymupdf
 from fastapi import FastAPI, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -52,7 +53,7 @@ _APP_FILES = {"manifest.json": "application/manifest+json", "sw.js": "applicatio
               "icon-maskable-512.png": "image/png", "apple-touch-icon.png": "image/png"}
 # What can be opened without logging in. Everything else, including new routes, needs a login.
 _PUBLIC = {"/", "/health", "/account", "/account/login", "/account/logout", "/account/recover",
-           "/docs", "/openapi.json", *(f"/{name}" for name in _APP_FILES)}
+           *(f"/{name}" for name in _APP_FILES)}
 COOKIE = "verity_session"
 # The page loads only its own files.
 _POLICY = ("default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
@@ -78,6 +79,10 @@ Secret = Annotated[str, Field(max_length=200)]
 class Login(BaseModel):
     username: Secret
     password: Secret
+
+
+class SignUp(Login):
+    invite: Secret = ""
 
 
 class NewPassword(BaseModel):
@@ -317,7 +322,15 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         state.engine.pool.shutdown(wait=False, cancel_futures=True)
 
     app = FastAPI(title="Verity RAG", lifespan=lifespan)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"])
+    public_host = urlparse(settings.public_url).hostname
+    ours = LOCAL_HOSTS | ({public_host} if public_host else set())
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[
+        "127.0.0.1", "localhost", "[::1]", *([public_host] if public_host else [])])
+
+    def from_outside(request: Request) -> bool:
+        """Through the public link. The tunnel runs on this computer, so its address looks local."""
+        return request.url.hostname not in LOCAL_HOSTS or any(
+            name in request.headers for name in ("x-forwarded-for", "x-forwarded-host"))
 
     @app.middleware("http")
     async def login_needed(request: Request, call_next):
@@ -336,7 +349,7 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
     async def same_origin_only(request: Request, call_next):
         """Another website open in the browser must not be able to drive this API."""
         origin = request.headers.get("origin")
-        if origin and urlparse(origin).hostname not in LOCAL_HOSTS:
+        if origin and urlparse(origin).hostname not in ours:
             return JSONResponse({"detail": "cross-site requests are not allowed"}, 403)
         response = await call_next(request)
         # Swagger loads from a CDN, and the browser's PDF viewer needs its own rules.
@@ -367,7 +380,13 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
 
     @app.get("/", include_in_schema=False)
     async def page():
-        return FileResponse(FRONTEND / "index.html")
+        if not public_host:
+            return FileResponse(FRONTEND / "index.html")
+        link = settings.public_url  # previews of a shared link need full addresses
+        extra = (f'<meta property="og:url" content="{link}/">\n'
+                 f'<meta property="og:image" content="{link}/icon-512.png">\n</head>')
+        html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html.replace("</head>", extra, 1))
 
     def add_app_file(name: str, kind: str) -> None:
         headers = {"Cache-Control": "no-cache"}
@@ -392,24 +411,50 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         response = JSONResponse({"username": user.name, **content}, status)
         response.set_cookie(COOKIE, accounts.start_session(user.id), max_age=SESSION_SECONDS,
                             httponly=True, samesite="strict", path="/",
-                            secure=request.url.scheme == "https")
+                            secure=request.url.scheme == "https" or from_outside(request))
         return response
 
     @app.get("/account")
     def account(request: Request):
         user = request.state.user
-        return {"username": user.name if user else None, "first": accounts.first() is None}
+        return {"username": user.name if user else None, "first": accounts.first() is None,
+                "invite": invite_link() if user and public_host and is_first(user) else None}
+
+    def invite_link(renew: bool = False) -> str:
+        return f"{settings.public_url}/#invite={accounts.invite(renew)}"
+
+    @app.post("/account/invite")
+    def new_invite(request: Request):
+        if not public_host or not is_first(request.state.user):
+            raise HTTPException(403, "only the first account can make invite links")
+        return {"invite": invite_link(renew=True)}
+
+    def may_sign_up(request: Request, invite: str) -> None:
+        """Strangers can find a public link, so new accounts from outside need an invite."""
+        if not from_outside(request):
+            return
+        if accounts.first() is None:
+            raise AccountError("The first account has to be created on the computer Verity "
+                               "runs on.", 403)
+        if not hmac.compare_digest(invite.encode(), accounts.invite().encode()):
+            raise AccountError("Please open the invite link you were sent to create an account.",
+                               403)
+
+    def address(request: Request) -> str:
+        return request.client.host if request.client else ""
 
     # These check passwords, which is slow on purpose, so they run off the event loop.
     @app.post("/account", status_code=201)
-    def sign_up(body: Login, request: Request):
+    def sign_up(body: SignUp, request: Request):
+        may_sign_up(request, body.invite)
         user, code = accounts.sign_up(body.username, body.password)
         settle_older_data()
         return logged_in(request, user, {"recovery_code": code}, 201)
 
     @app.post("/account/login")
     def log_in(body: Login, request: Request):
-        return logged_in(request, accounts.log_in(body.username, body.password), {})
+        return logged_in(request, accounts.log_in(
+            body.username, body.password, address(request)), {})
 
     @app.post("/account/logout", status_code=204)
     def log_out(request: Request):
@@ -420,12 +465,13 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
 
     @app.post("/account/password")
     def change_password(body: NewPassword, request: Request):
-        accounts.change_password(request.state.user, body.current, body.new)
+        accounts.change_password(request.state.user, body.current, body.new, address(request))
         return logged_in(request, request.state.user, {})
 
     @app.post("/account/recover")
     def recover(body: Recovery, request: Request):
-        user, code = accounts.recover(body.username, body.code, body.password)
+        user, code = accounts.recover(body.username, body.code, body.password,
+                                      address(request))
         return logged_in(request, user, {"recovery_code": code})
 
     def is_first(user: User) -> bool:
@@ -453,6 +499,8 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                 version = reply.json().get("version") if model else None
         except (httpx.HTTPError, ValueError):
             model = False
+        if request.state.user is None and from_outside(request):
+            return {"status": "ok" if model else "degraded"}
         worker = request.app.state.worker
         found = {"status": "ok" if model else "degraded", "model_server": model,
                  "model_version": version, "model": settings.llm_model,

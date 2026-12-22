@@ -3,6 +3,7 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
+const onPhone = matchMedia("(max-width: 980px)");
 const files = new Map();  // document id -> {name, title, pages, status}
 let timer;
 let shown = "";  // what the document list was last built from
@@ -321,7 +322,10 @@ function viewOf(source, result) {
 function reference(source, result) {
   const button = element("button", { type: "button", className: "ref",
     textContent: `p. ${pageNumber(source)}`, title: files.get(source.document_id)?.name ?? "" });
-  button.addEventListener("click", () => showPage(viewOf(source, result)));
+  button.addEventListener("click", () => {
+    showPage(viewOf(source, result));
+    if (onPhone.matches) byId("viewer").scrollIntoView();  // it is below the chat there
+  });
   return button;
 }
 
@@ -511,6 +515,7 @@ function showContext() {
 
 // Put a chat on screen, exactly as it was left.
 function switchTo(next) {
+  openMenu(false);
   chat.draft = byId("question").value;
   chat = next;
   byId("question").value = chat.draft;
@@ -621,6 +626,17 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});  // the page works without it
 }
 
+// ---- the menu on phones ----
+
+function openMenu(open) {
+  document.querySelector(".app").classList.toggle("menu-open", open);
+}
+byId("menu").addEventListener("click", (event) => {
+  event.stopPropagation();
+  openMenu(true);
+});
+document.querySelector(".workspace").addEventListener("click", () => openMenu(false));
+
 // ---- account ----
 
 const form = byId("account-form");
@@ -673,6 +689,29 @@ function showCode(code) {
   byId("code-panel").hidden = false;
 }
 
+// An invite link ends in #invite=CODE. That part is never sent to the server by itself.
+const invited = () => new URLSearchParams(location.hash.slice(1)).get("invite") || "";
+
+function showInvite(link) {
+  byId("copy-invite").hidden = byId("new-invite").hidden = !link;
+  byId("copy-invite").dataset.link = link || "";
+}
+byId("copy-invite").addEventListener("click", async () => {
+  const link = byId("copy-invite").dataset.link;
+  try {
+    await navigator.clipboard.writeText(link);
+    say("Invite link copied. Anyone who has it can create an account.");
+  } catch {
+    say(link);
+  }
+});
+byId("new-invite").addEventListener("click", async () => {
+  const response = await api("/account/invite", { method: "POST" });
+  if (!response.ok) return say(await detail(response), true);
+  showInvite((await response.json()).invite);
+  say("New invite link made. The old one no longer works.");
+});
+
 const post = (url, body) => fetch(url, { method: "POST",
   headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -687,7 +726,7 @@ form.addEventListener("submit", async (event) => {
   const username = field("username").value;
   const requests = {
     login: () => post("/account/login", { username, password: field("password").value }),
-    signup: () => post("/account", { username, password: field("fresh").value }),
+    signup: () => post("/account", { username, password: field("fresh").value, invite: invited() }),
     recover: () => post("/account/recover",
       { username, code: field("code").value, password: field("fresh").value }),
     change: () => post("/account/password",
@@ -706,9 +745,10 @@ form.addEventListener("submit", async (event) => {
       say("Your password has been changed.");
       return;
     }
+    history.replaceState(null, "", "/");  // the invite is not left in the address
     byId("who").textContent = account.username;
     if (account.recovery_code) showCode(account.recovery_code);
-    else openApp();
+    else start();
   } catch {
     error.textContent = "Verity cannot be reached. Please check that it is running.";
   } finally {
@@ -735,7 +775,7 @@ byId("copy-code").addEventListener("click", async () => {
 });
 byId("code-saved").addEventListener("click", () => {
   byId("recovery-code").textContent = "";
-  openApp();
+  start();
 });
 byId("change-password").addEventListener("click", () => showAccount("change"));
 byId("log-out").addEventListener("click", async () => {
@@ -760,7 +800,10 @@ function openApp() {
 async function start() {
   try {
     const account = await (await fetch("/account")).json();
-    if (!account.username) return showAccount(account.first ? "signup" : "login", account.first);
+    if (!account.username) {
+      return showAccount(account.first || invited() ? "signup" : "login", account.first);
+    }
+    showInvite(account.invite);
     byId("who").textContent = account.username;
     openApp();
   } catch {

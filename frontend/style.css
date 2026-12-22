@@ -89,6 +89,7 @@ header { padding: 14px 24px; border-bottom: 1px solid var(--line); }
 .pill::before { content: "● "; color: #e8ebf0; font-size: 9px; }
 .tag { padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised);
   font-size: 12.5px; }
+#menu { display: none; }
 #install { margin-left: auto; display: flex; align-items: center; font-size: 12.5px; }
 #install-app { padding: 2px 10px; color: var(--teal-bright); }
 .panes { flex: 1; min-height: 0; display: flex; }
@@ -185,7 +186,16 @@ header { padding: 14px 24px; border-bottom: 1px solid var(--line); }
 @media (max-width: 980px) {
   html, body { height: auto; min-height: 100%; }  /* one scrollbar: the page's */
   .app { flex-direction: column; height: auto; margin: 0; border: 0; border-radius: 0; }
-  aside { width: 100%; border: 0; border-bottom: 1px solid var(--line); }
+  /* The lists slide in from the side, so the question comes first. */
+  aside { position: fixed; z-index: 2; inset: 0 auto 0 0; width: min(320px, 88vw); background: var(--panel);
+    visibility: hidden; transform: translateX(-100%); transition: transform .15s, visibility .15s; }
+  .menu-open aside { visibility: visible; transform: none; box-shadow: 0 0 0 100vmax #000a; }
+  #menu { display: block; font-size: 17px; }
+  .method-line { display: none; }
+  .title-line { margin: 0; }
+  #workspace-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #messages { min-height: 50vh; }
+  #question { font-size: 16px; }  /* smaller makes phones zoom in */
   .panes { flex-direction: column; }
   #viewer { width: 100%; max-width: none; border: 0; border-top: 1px solid var(--line); }
   .answer-body { padding-left: 0; }

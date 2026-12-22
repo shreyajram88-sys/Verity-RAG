@@ -318,3 +318,12 @@ Known faults:
 - One essential cookie (HttpOnly, SameSite=Strict, 30 days). No accept/reject banner, because there is nothing optional to reject.
 - The answering code is unchanged. When the app holds PDFs a person cannot see, a filter in front of the search leaves them out: for 35 questions the evidence was identical with and without it, and a hidden PDF never appeared.
 - Tried on a copy of the real data with two accounts and the real models: shared PDFs and answers right for both, private PDFs hidden from the other.
+
+## Use from phones and other computers (22 December 2026): app ready, link not yet created
+
+- `PUBLIC_URL` (empty by default) lets in one https address. The server still listens on this computer only; a tunnel brings visitors to it.
+- From outside: the first account cannot be created, new accounts need the invite link, and without a login only the page itself and a one-word status can be read.
+- Wrong passwords are counted by address, so a stranger cannot lock the owner out.
+- On phones the question comes first and the lists open from a menu.
+- Chosen: Tailscale Funnel (free, stable address). Cloudflare quick tunnels do not support the streaming that answers use.
+- Not yet tested through a real link: how Tailscale passes on addresses, streaming, uploads, and installing on a phone.

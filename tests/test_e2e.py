@@ -83,9 +83,9 @@ class Answerer(FakeAnswerer):
 
 
 @pytest.fixture
-def site(tmp_path, page):
+def site(tmp_path, page, request):
     """The real API and page; parsing and answering are stand-ins."""
-    settings = Settings(_env_file=None, data_dir=tmp_path)
+    settings = Settings(_env_file=None, data_dir=tmp_path, public_url=getattr(request, "param", ""))
     answerer, stop, port = Answerer(), threading.Event(), free_port()
     app = create_app(settings, lambda: answerer, start_worker=False, poll_seconds=0.05)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
@@ -261,6 +261,46 @@ def test_shared_pdfs_are_seen_by_all_but_deleted_only_by_the_first_account(page,
     expect(row(page, "all.pdf").get_by_role("button")).to_be_hidden()
     ask(page, "What was revenue?")
     expect(page.locator(".answer")).to_contain_text("Revenue was 5 crore")
+
+
+def test_on_a_phone_the_question_comes_first_and_the_lists_open_from_a_menu(page, site):
+    page.set_viewport_size({"width": 390, "height": 780})
+    page.goto(site.url)
+    expect(page.get_by_label("Your question")).to_be_in_viewport()
+    expect(page.locator("#documents-heading")).not_to_be_in_viewport()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")  # no sideways scroll
+    page.get_by_role("button", name="Menu").click()
+    expect(page.locator("#documents-heading")).to_be_in_viewport()
+    add(page, "report.pdf", pdf_bytes())
+    expect(row(page, "report.pdf")).to_contain_text("Ready", timeout=15000)
+    page.get_by_role("button", name="New chat").click()  # choosing something closes the menu
+    expect(page.locator("#documents-heading")).not_to_be_in_viewport()
+    ask(page, "What was revenue?")
+    page.get_by_role("button", name="p. 31").click()
+    expect(page.locator("#viewer-title")).to_be_in_viewport()
+
+
+@pytest.mark.parametrize("site", ["https://laptop.example.ts.net"], indirect=True)
+def test_the_first_account_is_given_an_invite_link(page, site):
+    page.goto(site.url)
+    link = page.locator("#copy-invite")
+    expect(link).to_be_visible()
+    before = link.get_attribute("data-link")
+    assert before.startswith("https://laptop.example.ts.net/#invite=")
+    page.get_by_role("button", name="New invite link").click()
+    expect(page.locator("#upload-message")).to_contain_text("old one no longer works")
+    assert link.get_attribute("data-link") != before
+
+
+def test_an_invite_link_opens_the_sign_up_screen(page, site):
+    page.context.clear_cookies()
+    page.goto(site.url + "/#invite=ABCD")
+    sent = []
+    page.on("request", lambda r: sent.append(r.post_data_json) if r.method == "POST" else None)
+    expect(page.get_by_role("heading", name="Create your account")).to_be_visible()
+    sign_up(page, "Ravi")
+    assert sent[0]["invite"] == "ABCD"
+    assert "invite" not in page.url  # not left where it could be copied by accident
 
 
 def test_edge_finds_the_app_installable(browser, tmp_path, site):

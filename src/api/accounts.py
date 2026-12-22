@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MIN_PASSWORD, MAX_PASSWORD = 10, 128
-MAX_FAILURES, WAIT_SECONDS = 5, 60
+MAX_FAILURES, WAIT_SECONDS = 5, 60  # tries from one address
+MAX_ANYWHERE = 50  # tries on one account from all addresses together
 SESSION_SECONDS = 30 * 86400
 _NAME = re.compile(r"[A-Za-z0-9_.-]{3,30}")
 _COST = (2**15, 8, 3)  # scrypt n, r, p: about 0.2 s and 32 MB for each check
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS users (
     password TEXT NOT NULL, recovery TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS invites (code TEXT NOT NULL);
 """
 
 
@@ -97,7 +99,7 @@ class Accounts:
         self.database = Path(database)
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self.clock = time.time
-        self._failures: dict[str, list[float]] = {}
+        self._failures: dict[tuple[str, str], list[float]] = {}
         self._lock = threading.Lock()
         with self._open() as db, db:
             db.executescript(_SCHEMA)
@@ -109,20 +111,24 @@ class Accounts:
         with self._open() as db, db:
             return db.execute(sql, values).fetchall()
 
-    def _attempt(self, name: str) -> None:
-        """Count a try before checking it, so guesses made at the same moment count too."""
+    def _attempt(self, name: str, address: str) -> None:
+        """Count a try before checking it, so guesses made at the same moment count too.
+
+        Counting by address keeps a stranger's guesses from locking the real person out.
+        """
         name, now = name.lower(), self.clock()
         with self._lock:
             self._failures = {who: recent for who, tries in self._failures.items()
                               if (recent := [t for t in tries if now - t < WAIT_SECONDS])}
-            tries = self._failures.setdefault(name, [])
-            if len(tries) >= MAX_FAILURES:
+            here = self._failures.setdefault((name, address), [])
+            anywhere = sum(len(tries) for (who, _), tries in self._failures.items() if who == name)
+            if len(here) >= MAX_FAILURES or anywhere >= MAX_ANYWHERE:
                 raise AccountError("Too many tries. Please wait a minute and try again.", 429)
-            tries.append(now)
+            here.append(now)
 
-    def _succeeded(self, name: str) -> None:
+    def _succeeded(self, name: str, address: str) -> None:
         with self._lock:
-            self._failures.pop(name.lower(), None)
+            self._failures.pop((name.lower(), address), None)
 
     def _find(self, name: str) -> tuple[User | None, str, str]:
         found = self._run("SELECT id, name, password, recovery FROM users WHERE name = ?", (name,))
@@ -152,13 +158,13 @@ class Accounts:
             raise AccountError("That username is taken. Please choose another.") from error
         return User(user_id, name), code
 
-    def log_in(self, name: str, password: str) -> User:
+    def log_in(self, name: str, password: str, address: str = "") -> User:
         name = name.strip()
-        self._attempt(name)
+        self._attempt(name, address)
         user, stored, _ = self._find(name)
         if not _matches(password, stored) or user is None:
             raise AccountError("That username and password don't match.")
-        self._succeeded(name)
+        self._succeeded(name, address)
         return user
 
     def _set_password(self, user: User, password: str) -> None:
@@ -166,23 +172,23 @@ class Accounts:
             db.execute("UPDATE users SET password = ? WHERE id = ?", (_hash(password), user.id))
             db.execute("DELETE FROM sessions WHERE user_id = ?", (user.id,))
 
-    def change_password(self, user: User, current: str, new: str) -> None:
+    def change_password(self, user: User, current: str, new: str, address: str = "") -> None:
         """Every login of this account ends, including the one asking."""
-        self._attempt(user.name)
+        self._attempt(user.name, address)
         if not _matches(current, self._find(user.name)[1]):
             raise AccountError("Your current password isn't right.")
-        self._succeeded(user.name)
+        self._succeeded(user.name, address)
         _check_password(user.name, new)
         self._set_password(user, new)
 
-    def recover(self, name: str, code: str, new: str) -> tuple[User, str]:
+    def recover(self, name: str, code: str, new: str, address: str = "") -> tuple[User, str]:
         """Set a new password with the recovery code. Returns the code that replaces it."""
         name = name.strip()
-        self._attempt(name)
+        self._attempt(name, address)
         user, _, stored = self._find(name)
         if not _matches(_plain(code), stored) or user is None:
             raise AccountError("That username and recovery code don't match.")
-        self._succeeded(name)
+        self._succeeded(name, address)
         return user, self.reset(user, new)
 
     def reset(self, user: User, new: str) -> str:
@@ -194,6 +200,18 @@ class Accounts:
 
     def named(self, name: str) -> User | None:
         return self._find(name.strip())[0]
+
+    def invite(self, renew: bool = False) -> str:
+        """The code in the invite link. Renewing it ends the old link."""
+        with self._open() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            found = db.execute("SELECT code FROM invites").fetchone()
+            if found and not renew:
+                return found[0]
+            code = "".join(secrets.choice(_LETTERS) for _ in range(12))
+            db.execute("DELETE FROM invites")
+            db.execute("INSERT INTO invites VALUES (?)", (code,))
+        return code
 
     def start_session(self, user_id: int) -> str:
         token = secrets.token_urlsafe(32)

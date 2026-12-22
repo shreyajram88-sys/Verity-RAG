@@ -36,8 +36,19 @@ def stay_offline(settings: Settings) -> bool:
     return True
 
 
+def stay_awake() -> None:
+    """Ask Windows not to sleep while this runs. Closing the lid still puts it to sleep."""
+    if os.name == "nt":
+        import ctypes
+
+        continuous, system_required = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(continuous | system_required)
+
+
 def main() -> None:
     settings = get_settings()
+    if settings.public_url:
+        stay_awake()  # other devices cannot reach a sleeping computer
     stay_offline(settings)  # read by the libraries when they are imported, so it comes first
 
     import uvicorn

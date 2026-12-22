@@ -25,6 +25,32 @@ Ask questions about your own PDFs and get short answers that name the page they 
 
 **Check the page before relying on an answer.** The app checks that figures and citations exist in the source, but it cannot tell whether a figure means what the answer says.
 
+## Phones and other computers
+
+Verity stays on this computer; a free program, [Tailscale](https://tailscale.com), gives it a secure link. Visitors do not need Tailscale. Its free plan is for personal, non-commercial use, and this feature (Funnel) is in beta.
+
+1. **Create your own Verity account on this computer first.** The app refuses to create the first one from outside.
+2. Install Tailscale and sign in.
+3. Create the link. The first time, it shows a page where you approve it:
+
+   ```powershell
+   tailscale funnel --bg 8000
+   ```
+
+4. It prints an address like `https://laptop.name.ts.net`. Put it in a file named `.env` in this folder, then restart Verity:
+
+   ```
+   PUBLIC_URL=https://laptop.name.ts.net
+   ```
+
+5. In Verity, choose **Copy invite link** and send it to people you trust. They need it to create an account; **New invite link** ends the old one.
+
+The link works only while this computer is on, awake and running Verity. Verity keeps it from sleeping, but closing the lid still stops it. To turn the link off:
+
+```powershell
+tailscale funnel reset
+```
+
 ## Backup and restore
 
 Stop the app first.
@@ -94,7 +120,7 @@ To add every PDF in `data\sample_documents` at once, shared with every account, 
 
 - It does not read charts or pictures, only text and tables. Scanned pages are read by OCR but cannot be highlighted.
 - It works out changes only from table rows it can identify. Unusual tables are often declined.
-- It accepts connections from this computer only, so phones and other computers cannot open it.
+- Phones and other computers can open it only through the secure link described above.
 - Accounts keep people apart inside the app. The files in `C:\verity-data` are not encrypted, so anyone who can use your Windows login could open them.
 - One question is answered at a time; others wait their turn.
 - It has been measured mostly on one annual report. See `PROJECT_STATUS.md` for scores and known faults.
