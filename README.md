@@ -2,6 +2,16 @@
 
 Ask questions about your own PDFs and get short answers that name the page they came from. Everything runs on this computer: no paid services, and no internet once it is set up.
 
+**Open the app:** <https://sj-verity-rag.tail359869.ts.net>
+
+It runs on my own laptop, so the link works only while the laptop is on. New accounts need an invite link from me.
+
+## Demo video
+
+[![Watch the demo video](docs/demo/preview.jpg)](docs/demo/verity-demo.mp4)
+
+[Watch the demo](docs/demo/verity-demo.mp4) (5 minutes, with voice): creating an account, logging in, asking questions, and what to do when something goes wrong. The accounts and passwords in it are made up.
+
 ## Everyday use
 
 **Start it** from this folder in PowerShell. It checks that everything is ready, starts the app and opens the page:
