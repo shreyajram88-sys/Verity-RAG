@@ -19,6 +19,8 @@
       </div>
       <p id="health" role="status">Connecting…</p>
 
+      <button id="new-chat" type="button">+ New chat</button>
+
       <label id="drop" for="file">
         <svg class="icon folder" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v7M8.5 13.5h7"/></svg>
         <span><strong>Add PDF document</strong><small>Drop file or click to browse</small></span>
@@ -29,8 +31,8 @@
       <h2 id="documents-heading">Documents</h2>
       <ul id="documents"></ul>
 
-      <h2>History</h2>
-      <p id="history-empty" class="hint">Your questions will be kept here.</p>
+      <h2>Chats</h2>
+      <p id="history-empty" class="hint">Your chats will be kept here.</p>
       <ul id="history"></ul>
 
       <dl class="system">
@@ -57,11 +59,9 @@
       <main>
         <section id="chat" aria-label="Questions and answers">
           <div id="messages" aria-live="polite">
-            <p id="welcome">Ask about a figure, a table or a passage. Check the cited page before relying on a number.</p>
           </div>
           <div id="context" hidden>
             <span id="context-text"></span>
-            <button id="new-chat" type="button">New chat</button>
           </div>
           <form id="ask">
             <label for="question" class="sr-only">Your question</label>
@@ -91,6 +91,7 @@
               <button id="viewer-close" type="button" aria-label="Close">×</button>
             </div>
           </div>
+          <p id="viewer-note" role="status" hidden></p>
           <div class="viewer-body">
             <p id="viewer-message" role="status">Click a page reference in an answer to see it here.</p>
             <img id="viewer-image" alt="" hidden>

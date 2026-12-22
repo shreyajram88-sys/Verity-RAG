@@ -90,7 +90,7 @@ main { flex: 1; min-height: 0; display: flex; }
 #chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #messages { flex: 1; overflow: auto; padding: 22px 20px;
   background: radial-gradient(#242a35 1px, transparent 1px) 0 0 / 18px 18px; }
-#welcome { max-width: 520px; margin: 40px auto; text-align: center; color: var(--muted); }
+.welcome { max-width: 520px; margin: 40px auto; text-align: center; color: var(--muted); }
 .question-row { display: flex; justify-content: flex-end; gap: 10px; margin: 0 0 18px; }
 .question { max-width: 560px; padding: 14px 16px 8px; border: 1px solid #353b46; border-radius: 12px;
   background: var(--raised); }
@@ -145,6 +145,18 @@ main { flex: 1; min-height: 0; display: flex; }
 .viewer-foot { padding: 8px 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .viewer-foot:empty { display: none; }
 
+#new-chat { margin: 0 18px 10px; padding: 9px; border-color: var(--teal); background: #14303c;
+  color: var(--teal-bright); font-weight: 600; }
+#new-chat:hover { background: var(--band); color: var(--text); }
+#documents { max-height: 330px; overflow: auto; }
+#documents li { padding: 6px 14px 7px 15px; }
+.doc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 178px; }
+#history li { border-left: 3px solid transparent; }
+#history li.open { border-left-color: var(--teal-bright); background: var(--raised); }
+#history .delete.armed { font-size: 12px; padding: 11px 8px; }
+#viewer-note { padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: #ffe08a; }
+#viewer-note.weak { color: var(--muted); }
+
 @media (max-width: 980px) {
   html, body { height: auto; min-height: 100%; }  /* one scrollbar: the page's */
   .app { flex-direction: column; height: auto; margin: 0; border: 0; border-radius: 0; }
@@ -152,4 +164,6 @@ main { flex: 1; min-height: 0; display: flex; }
   main { flex-direction: column; }
   #viewer { width: 100%; max-width: none; border: 0; border-top: 1px solid var(--line); }
   .answer-body { padding-left: 0; }
+  .doc-name { max-width: none; }
+  #documents { max-height: none; }
 }

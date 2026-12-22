@@ -3,12 +3,19 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
-const selected = new Set();
 const files = new Map();  // document id -> {name, title, pages, status}
 let timer;
 let shown = "";  // what the document list was last built from
 let confirming = null;  // the document whose delete button was clicked once
-let context = null;  // the earlier question being followed up: {id, documents}
+let listed = [];  // the documents as last reported by the server
+const opened = new Map();  // chat id -> chat, for every chat used since the page was loaded
+let chat = freshChat();  // the one on screen
+
+// A chat keeps its own messages, ticked PDFs, cited page and half-typed question.
+function freshChat() {
+  return { id: null, thread: document.createElement("div"), selected: new Set(), documents: [],
+    view: null, draft: "", busy: false };
+}
 
 function element(tag, options = {}, ...children) {
   const node = document.createElement(tag);
@@ -42,7 +49,7 @@ function size(bytes) {
 
 function updateWorkspace() {
   const ready = [...files].filter(([, file]) => file.status === "ready");
-  const chosen = ready.filter(([id]) => selected.has(id));
+  const chosen = ready.filter(([id]) => chat.selected.has(id));
   const active = chosen.length ? chosen : ready;
   let title = "All documents";
   if (active.length === 1) title = active[0][1].title || active[0][1].name;
@@ -52,7 +59,7 @@ function updateWorkspace() {
 }
 
 function documentRow(doc) {
-  const box = element("input", { type: "checkbox", checked: selected.has(doc.document_id),
+  const box = element("input", { type: "checkbox", checked: chat.selected.has(doc.document_id),
     disabled: doc.status !== "ready" });
   const meta = [doc.pages ? `${doc.pages} pages` : "", doc.size_bytes ? size(doc.size_bytes) : ""];
 
@@ -76,24 +83,24 @@ function documentRow(doc) {
     confirming = null;
     const response = await fetch(`/documents/${doc.document_id}`, { method: "DELETE" });
     if (!response.ok) say(await detail(response), true);
-    selected.delete(doc.document_id);
+    for (const each of [chat, ...opened.values()]) each.selected.delete(doc.document_id);
     await refresh();
     loadHistory();
-    showContext();
   });
 
-  const row = element("li", { className: selected.has(doc.document_id) ? "selected" : "" },
+  const row = element("li", { className: chat.selected.has(doc.document_id) ? "selected" : "" },
     element("label", {}, box, element("span", { className: "pdf-icon", textContent: "PDF" }),
       element("span", {},
-        element("span", { className: "doc-name", textContent: doc.name }),
+        element("span", { className: "doc-name", textContent: doc.name, title: doc.name }),
         element("span", { className: "doc-meta", textContent: meta.filter(Boolean).join(" • ") }))),
     element("span", { className: doc.status === "failed" ? "badge failed" : "badge", textContent: status }),
     remove);
   box.addEventListener("change", () => {
-    if (box.checked) selected.add(doc.document_id);
-    else selected.delete(doc.document_id);
+    if (box.checked) chat.selected.add(doc.document_id);
+    else chat.selected.delete(doc.document_id);
     row.classList.toggle("selected", box.checked);
     updateWorkspace();
+    showContext();
   });
   if (doc.status === "parsing" && doc.pages_total) {
     row.append(element("progress", { max: doc.pages_total, value: doc.pages_done }));
@@ -101,25 +108,28 @@ function documentRow(doc) {
   return row;
 }
 
+// Rebuild only on change: replacing the rows would drop keyboard focus and clicks.
+function showDocuments() {
+  const state = JSON.stringify([listed, confirming, [...chat.selected]]);
+  if (state === shown) return;
+  shown = state;
+  byId("documents").replaceChildren(...listed.map(documentRow));
+  byId("documents-heading").textContent = `Documents (${listed.length})`;
+  updateWorkspace();
+  showContext();
+}
+
 async function refresh() {
   clearTimeout(timer);
   let delay = 10000;
   try {
-    const documents = await (await fetch("/documents")).json();
+    listed = await (await fetch("/documents")).json();
     files.clear();
-    for (const d of documents) {
+    for (const d of listed) {
       files.set(d.document_id, { name: d.name, title: d.title, pages: d.pages, status: d.status });
     }
-    // Rebuild only on change: replacing the rows would drop keyboard focus and clicks.
-    const state = JSON.stringify([documents, confirming]);
-    if (state !== shown) {
-      shown = state;
-      byId("documents").replaceChildren(...documents.map(documentRow));
-      byId("documents-heading").textContent = `Documents (${documents.length})`;
-      updateWorkspace();
-      showContext();
-    }
-    if (documents.some((d) => ACTIVE.includes(d.status))) delay = 1500;
+    showDocuments();
+    if (listed.some((d) => ACTIVE.includes(d.status))) delay = 1500;
     // Not awaited: a slow status check must not delay the next list refresh.
     fetch("/health").then((r) => r.json()).then(showHealth, () => showHealth(null));
   } catch {
@@ -177,44 +187,90 @@ for (const type of ["dragover", "dragleave", "drop"]) {
 
 // ---- cited pages ----
 
-let current = null;  // {source, terms} being viewed
 let zoom = 100;
 
 const pageNumber = (source) => source.printed_page ?? source.page;
 const isAvailable = (id) => files.get(id)?.status === "ready";
 const GONE = "This PDF is no longer available. Please add it again to view the page.";
 
-function renderPage() {
-  const image = byId("viewer-image");
-  const { source, terms } = current;
-  const base = `/documents/${encodeURIComponent(source.document_id)}`;
-  const marks = byId("highlight").getAttribute("aria-pressed") === "true" ? terms : [];
-  const query = new URLSearchParams(marks.map((term) => ["mark", term])).toString();
-  const url = `${base}/pages/${Number(source.page)}.png` + (query ? `?${query}` : "");
-  byId("viewer-message").hidden = false;
-  byId("viewer-message").textContent = "Loading…";
-  image.hidden = false;
-  image.onload = () => { byId("viewer-message").hidden = true; };
-  image.onerror = () => {
-    image.hidden = true;
-    byId("viewer-full").hidden = true;
-    byId("viewer-message").textContent = isAvailable(source.document_id)
-      ? "This page image is not available." : GONE;
-  };
-  image.alt = `Page ${pageNumber(source)} of the cited document`;
-  image.src = url;
-  byId("viewer-full").href = `${base}/file#page=${Number(source.page)}`;
-  byId("viewer-full").hidden = false;
+function note(text, weak = false) {
+  byId("viewer-note").hidden = !text;
+  byId("viewer-note").textContent = text;
+  byId("viewer-note").classList.toggle("weak", weak);
 }
 
-function showPage(source, terms) {
-  current = { source, terms };
+function describe(found, view) {
+  if (!found.has_text) return note("This page is a picture, so its text can't be highlighted.", true);
+  if (!found.passages.length && !found.figures) {
+    return note("I couldn't find matching text on this page. Please read it to check.", true);
+  }
+  if (view.related) return note("Highlighted: the parts of this page related to your question.");
+  if (found.close) return note("Highlighted: the text this answer came from.");
+  return note("The wording here differs from the answer. Highlighted: the closest related parts.");
+}
+
+async function renderPage() {
+  const view = chat.view;
+  const { source, terms, claims } = view;
+  const image = byId("viewer-image");
+  const base = `/documents/${encodeURIComponent(source.document_id)}`;
+  const page = `${base}/pages/${Number(source.page)}`;
+  const on = byId("highlight").getAttribute("aria-pressed") === "true";
+  const marks = on ? [...terms.map((term) => ["mark", term]), ...claims.map((claim) => ["about", claim])] : [];
+  const query = new URLSearchParams(marks).toString();
+  byId("viewer-message").hidden = false;
+  byId("viewer-message").textContent = "Loading…";
+  note("");
+  image.hidden = false;
+  image.alt = `Page ${pageNumber(source)} of the cited document`;
+  const loaded = new Promise((resolve) => {
+    image.onload = () => { byId("viewer-message").hidden = true; resolve(true); };
+    image.onerror = () => {
+      image.hidden = true;
+      byId("viewer-full").hidden = true;
+      byId("viewer-message").textContent = isAvailable(source.document_id)
+        ? "This page image is not available." : GONE;
+      resolve(false);
+    };
+  });
+  image.src = `${page}.png` + (query ? `?${query}` : "");
+  byId("viewer-full").href = `${base}/file#page=${Number(source.page)}`;
+  byId("viewer-full").hidden = false;
+  if (!marks.length) return;
+  try {
+    const response = await fetch(`${page}/evidence?${query}`);
+    if (!response.ok || !(await loaded)) return;
+    const found = await response.json();
+    if (chat.view !== view) return;  // another page has been opened since
+    describe(found, view);
+    if (found.top !== null) {
+      const box = document.querySelector(".viewer-body");
+      box.scrollTop = found.top * image.clientHeight - 90;
+    }
+  } catch {
+    // The page itself is still shown.
+  }
+}
+
+function showPage(view) {
+  chat.view = view;
+  const { source } = view;
   const file = files.get(source.document_id);
   const total = file?.pages ? ` of ${file.pages}` : "";
   byId("viewer").hidden = false;
   byId("viewer-title").textContent = `Page ${pageNumber(source)} · PDF page ${source.page}${total}`;
   byId("viewer-source").textContent = `Source: ${file?.name ?? "document"} · Page ${pageNumber(source)}`;
   renderPage();
+}
+
+function clearViewer() {
+  note("");
+  byId("viewer-image").hidden = true;
+  byId("viewer-full").hidden = true;
+  byId("viewer-title").textContent = "No page open";
+  byId("viewer-source").textContent = "";
+  byId("viewer-message").hidden = false;
+  byId("viewer-message").textContent = "Click a page reference in an answer to see it here.";
 }
 
 function setZoom(value) {
@@ -229,7 +285,7 @@ byId("zoom-out").addEventListener("click", () => setZoom(zoom - 25));
 byId("highlight").addEventListener("click", (event) => {
   const button = event.currentTarget;
   button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
-  if (current) renderPage();
+  if (chat.view) renderPage();
 });
 
 // ---- answers ----
@@ -237,31 +293,33 @@ byId("highlight").addEventListener("click", (event) => {
 const CITATION = /\s*\[\s*([EF]\d+(?:\s*,\s*[EF]\d+)*)\s*\]/g;
 const FIGURE = /\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+\.\d+|\d{3,}/g;
 
-// The figures to mark on a cited page: those in the sentences and table rows that cite it.
-function termsFor(source, sentences) {
-  const texts = sentences.filter((s) => s.labels.includes(source.label))
+// What to show for a source: the page, and what to highlight on it. That is the sentences
+// citing it with their figures or, when nothing was answered, whatever relates to the question.
+function viewOf(source, result) {
+  const citing = result.sentences.filter((s) => s.labels.includes(source.label))
     .map((s) => s.text.replace(CITATION, ""));
-  texts.push(...source.figures.map(([, value]) => value));
+  const texts = [...citing, ...source.figures.map(([, value]) => value)];
   const found = texts.flatMap((text) => text.match(FIGURE) ?? []).filter((n) => !/^20\d\d$/.test(n));
-  return [...new Set(found)].slice(0, 6);
+  return { source, terms: [...new Set(found)].slice(0, 6), related: result.abstained,
+    claims: (citing.length ? citing : [result.question]).slice(0, 6).map((text) => text.slice(0, 600)) };
 }
 
-function reference(source, sentences) {
+function reference(source, result) {
   const button = element("button", { type: "button", className: "ref",
     textContent: `p. ${pageNumber(source)}`, title: files.get(source.document_id)?.name ?? "" });
-  button.addEventListener("click", () => showPage(source, termsFor(source, sentences)));
+  button.addEventListener("click", () => showPage(viewOf(source, result)));
   return button;
 }
 
 // Replace each [E1] marker in a sentence with a button for that page.
-function cited(text, sources, sentences) {
+function cited(text, sources, result) {
   const paragraph = element("p", { className: "sentence" });
   let last = 0;
   for (const match of text.matchAll(CITATION)) {
     paragraph.append(text.slice(last, match.index), " ");
     for (const label of match[1].split(",")) {
       const source = sources.get(label.trim());
-      if (source) paragraph.append(reference(source, sentences));
+      if (source) paragraph.append(reference(source, result));
     }
     last = match.index + match[0].length;
   }
@@ -269,7 +327,7 @@ function cited(text, sources, sentences) {
   return paragraph;
 }
 
-function evidenceTable(sources, sentences) {
+function evidenceTable(sources, result) {
   const body = element("tbody");
   const seen = new Set();
   for (const source of sources.values()) {
@@ -278,7 +336,7 @@ function evidenceTable(sources, sentences) {
       if (seen.has(key)) continue;
       seen.add(key);
       body.append(element("tr", {}, element("th", { textContent: label }),
-        element("td", { textContent: value }), element("td", {}, reference(source, sentences))));
+        element("td", { textContent: value }), element("td", {}, reference(source, result))));
     }
   }
   if (!seen.size) return null;
@@ -300,16 +358,16 @@ function personIcon() {
   return svg;
 }
 
-// A question bubble and an empty answer card, added to the conversation.
-function exchange(question, when, heading) {
-  byId("welcome")?.remove();
+// A question bubble and an empty answer card, added to a chat.
+function exchange(home, question, when, heading) {
+  home.thread.querySelector(".welcome")?.remove();
   const title = element("span", { textContent: heading });
   const body = element("div", { className: "answer-body" });
   const answer = element("article", { className: "answer" },
     element("div", { className: "answer-title" },
       element("img", { src: "/static/logo.png", alt: "" }), title),
     body);
-  byId("messages").append(element("div", { className: "question-row" },
+  home.thread.append(element("div", { className: "question-row" },
     element("div", { className: "question" }, question, element("time", { textContent: when })),
     personIcon()), answer);
   return { answer, title, body };
@@ -326,15 +384,15 @@ function render({ title, body }, result) {
     if (result.sources.length) {
       body.append(element("div", { className: "closest" },
         element("span", { textContent: "These pages may help:" }),
-        ...result.sources.map((s) => reference(s, []))));
+        ...result.sources.map((s) => reference(s, result))));
     }
     return;
   }
   title.textContent = "Here's what I found";
   for (const sentence of result.sentences) {
-    body.append(cited(sentence.text, sources, result.sentences));
+    body.append(cited(sentence.text, sources, result));
   }
-  const table = evidenceTable(sources, result.sentences);
+  const table = evidenceTable(sources, result);
   if (table) body.append(table);
 }
 
@@ -357,19 +415,18 @@ async function* serverEvents(response) {
 }
 
 async function ask(question) {
+  const home = chat;  // the answer belongs here even if another chat is opened meanwhile
   const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const card = exchange(question, time, "One moment, I'm checking the pages…");
-  card.answer.scrollIntoView({ block: "end" });
-  const result = { sentences: [], sources: [], abstained: false, message: "" };
+  const card = exchange(home, question, time, "One moment, I'm checking the pages…");
+  const reveal = (block) => { if (home === chat) card.answer.scrollIntoView({ block }); };
+  reveal("end");
+  const result = { question, sentences: [], sources: [], abstained: false, message: "" };
   const fail = (title, message) => {
     card.title.textContent = title;
     card.body.append(element("p", { className: "error", textContent: message }));
   };
-  const request = { question, document_ids: selected.size ? [...selected] : null };
-  if (context) {
-    request.document_ids = context.documents.map((d) => d.document_id);
-    request.history_id = context.id;
-  }
+  const request = { question, chat_id: home.id,
+    document_ids: home.selected.size ? [...home.selected] : null };
   try {
     const response = await fetch("/chat", { method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
@@ -380,92 +437,150 @@ async function ask(question) {
       if (name === "sources") {
         result.sources = data;
         render(card, result);
-        if (!result.abstained && data.length) showPage(data[0], termsFor(data[0], result.sentences));
+        if (!result.abstained && data.length) {
+          const view = viewOf(data[0], result);
+          if (home === chat) showPage(view);
+          else home.view = view;
+        }
       }
-      if (name === "saved") loadHistory();
+      if (name === "saved") {
+        home.id = data.chat_id;
+        opened.set(home.id, home);
+        loadHistory();
+      }
       if (name === "unavailable") fail("That PDF isn't here any more", data.message);
       if (name === "error") fail("Sorry, something went wrong", `I'm sorry: ${data.message}.`);
     }
   } catch (error) {
     fail("Sorry, something went wrong", `I'm sorry, I couldn't answer: ${error.message}`);
   }
-  card.answer.scrollIntoView({ block: "nearest" });
+  reveal("nearest");
 }
+
+const sendButton = () => byId("ask").querySelector(".send");
 
 byId("ask").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = byId("question");
-  const button = event.target.querySelector(".send");
   const question = input.value.trim();
-  if (!question || button.disabled) return;
+  const home = chat;
+  if (!question || home.busy) return;
   input.value = "";
-  button.disabled = true;
+  home.busy = true;
+  sendButton().disabled = true;
   await ask(question);
-  button.disabled = false;
-  input.focus();
+  home.busy = false;
+  if (home === chat) {
+    sendButton().disabled = false;
+    input.focus();
+  }
 });
 
-// ---- history ----
+// ---- chats ----
 
-// Says which PDFs a follow-up will use, or that they have gone.
+// Says which PDFs the next question will use, or that they have gone.
 function showContext() {
-  const bar = byId("context");
-  bar.hidden = !context;
-  if (!context) return;
-  const names = context.documents.map((d) => d.name).join(", ");
-  const missing = context.documents.filter((d) => !isAvailable(d.document_id));
-  byId("context-text").textContent = missing.length
-    ? `${missing.map((d) => d.name).join(", ")} is no longer available. Please add it again to get your answers.`
-    : `Follow-up questions will use: ${names}`;
-  bar.classList.toggle("bad", missing.length > 0);
+  const ticked = [...chat.selected].map((id) => files.get(id)?.name).filter(Boolean);
+  const missing = chat.documents.filter((d) => !isAvailable(d.document_id));
+  const gone = !ticked.length && missing.length > 0 && missing.length === chat.documents.length;
+  const names = (list) => list.map((d) => d.name).join(", ");
+  let text = "";
+  if (gone) text = `${names(missing)} is no longer available. Please add it again to get your answers.`;
+  else if (ticked.length) text = `This chat uses only: ${ticked.join(", ")}`;
+  else if (chat.documents.length) {
+    text = `This chat is about: ${names(chat.documents.filter((d) => isAvailable(d.document_id)))}`;
+  }
+  byId("context").hidden = !text;
+  byId("context-text").textContent = text;
+  byId("context").classList.toggle("bad", gone);
 }
 
-async function openEntry(id) {
-  const response = await fetch(`/history/${id}`);
-  if (!response.ok) return loadHistory();
-  const entry = await response.json();
-  byId("messages").replaceChildren();
-  const card = exchange(entry.question, dateTime(entry.asked_at), "");
-  render(card, entry);
-  context = { id: entry.id, documents: entry.documents };
+// Put a chat on screen, exactly as it was left.
+function switchTo(next) {
+  chat.draft = byId("question").value;
+  chat = next;
+  byId("question").value = chat.draft;
+  sendButton().disabled = chat.busy;
+  byId("messages").replaceChildren(chat.thread);
+  byId("messages").scrollTop = byId("messages").scrollHeight;
+  shown = "";  // the ticks on screen are the other chat's
+  showDocuments();
   showContext();
-  if (!entry.abstained && entry.sources.length) {
-    showPage(entry.sources[0], termsFor(entry.sources[0], entry.sentences));
+  if (chat.view) showPage(chat.view);
+  else clearViewer();
+  markOpenChat();
+}
+
+function markOpenChat() {
+  for (const row of byId("history").children) {
+    row.classList.toggle("open", Number(row.dataset.chat) === chat.id);
   }
 }
 
-function historyRow(entry) {
-  const names = entry.documents.map((d) => d.available ? d.name : `${d.name} (deleted)`).join(", ");
-  const open = element("button", { type: "button", className: "past" },
-    element("span", { className: "past-question", textContent: entry.question }),
+async function openChat(id) {
+  if (!opened.has(id)) {
+    const response = await fetch(`/chats/${id}`);
+    if (!response.ok) return loadHistory();
+    const saved = await response.json();
+    const next = freshChat();
+    Object.assign(next, { id, documents: saved.documents,
+      selected: new Set(saved.selected.filter(isAvailable)) });
+    for (const entry of saved.entries) {
+      render(exchange(next, entry.question, dateTime(entry.asked_at), ""), entry);
+      if (!entry.abstained && entry.sources.length) next.view = viewOf(entry.sources[0], entry);
+    }
+    if (!opened.has(id)) opened.set(id, next);  // a second click may have got here first
+  }
+  switchTo(opened.get(id));
+}
+
+function newChat() {
+  const next = freshChat();
+  next.thread.append(element("p", { className: "welcome",
+    textContent: "Hello! Ask me anything about your documents. Please check the cited page before relying on a number." }));
+  switchTo(next);
+  byId("question").focus();
+}
+
+function chatRow(saved) {
+  const names = saved.documents.map((d) => d.available ? d.name : `${d.name} (deleted)`).join(", ");
+  const count = saved.questions > 1 ? ` · ${saved.questions} questions` : "";
+  const open = element("button", { type: "button", className: "past", title: saved.title },
+    element("span", { className: "past-question", textContent: saved.title }),
     element("span", { className: "doc-meta", textContent: names || "no document" }),
-    element("span", { className: "doc-meta", textContent: dateTime(entry.asked_at) }));
-  open.addEventListener("click", () => openEntry(entry.id));
+    element("span", { className: "doc-meta", textContent: dateTime(saved.updated_at) + count }));
+  open.addEventListener("click", () => openChat(saved.id));
   const remove = element("button", { type: "button", className: "delete", textContent: "×" });
-  remove.setAttribute("aria-label", `Remove from history: ${entry.question}`);
+  remove.setAttribute("aria-label", `Delete chat: ${saved.title}`);
   remove.addEventListener("click", async () => {
-    await fetch(`/history/${entry.id}`, { method: "DELETE" });
-    if (context?.id === entry.id) newChat();
+    if (!remove.classList.contains("armed")) {  // a second click confirms
+      remove.classList.add("armed");
+      remove.textContent = "Delete?";
+      return;
+    }
+    await fetch(`/chats/${saved.id}`, { method: "DELETE" });
+    opened.delete(saved.id);
+    if (chat.id === saved.id) newChat();
     loadHistory();
   });
-  return element("li", {}, open, remove);
+  const row = element("li", {}, open, remove);
+  row.dataset.chat = saved.id;
+  return row;
 }
 
 async function loadHistory() {
   try {
-    const entries = await (await fetch("/history")).json();
-    byId("history").replaceChildren(...entries.map(historyRow));
-    byId("history-empty").hidden = entries.length > 0;
+    const saved = await (await fetch("/chats")).json();
+    byId("history").replaceChildren(...saved.map(chatRow));
+    byId("history-empty").hidden = saved.length > 0;
+    for (const each of saved) {
+      if (opened.has(each.id)) opened.get(each.id).documents = each.documents;
+    }
+    markOpenChat();
+    showContext();
   } catch {
     // The health line already says the server cannot be reached.
   }
-}
-
-function newChat() {
-  context = null;
-  showContext();
-  byId("messages").replaceChildren(element("p", { id: "welcome",
-    textContent: "Hello! Ask me anything about your documents. Please check the cited page before relying on a number." }));
 }
 
 byId("new-chat").addEventListener("click", newChat);

@@ -270,3 +270,11 @@ Where the mockup claimed things the app does not do, real values are shown: "Sta
 - Friendly wording is in the page only; the model's instructions were not changed.
 - Fixed an older bug: rows with the same label in different sections (current and non-current lease liabilities) were merged in calculations.
 - With all four documents loaded: original set 53/56 answered, 87% figures right, 13/13 declined; other sets 10/13 and 22/22, all unanswerable declined; about 2.4 s per question. 230 tests pass.
+
+## Source highlighting and separate chats (22 December 2026)
+
+- `src/api/highlight.py` marks the sentences or table rows on a cited page that best match the answer, not only its figures, including reworded and partial matches, sideways pages and dark pages. The viewer scrolls there and says whether it is the source text, only the closest related text, or that nothing matched. It matches shared words; it does not prove the answer. Scanned pages have no text to mark.
+- `src/api/history.py` now stores chats. Each keeps its own questions, ticked PDFs and cited page. Questions saved before this became one chat each (backup: `C:\verity-data\history.backup-2026-12-22.db`).
+- In a chat, a follow-up tries the PDF the chat has been about first, then the others. A named or ticked PDF takes priority. Each question is still read on its own.
+- Checked live with one question per PDF (Infosys, SIPRI, AI Index, Musk interview). 255 tests pass, 1 optional skipped.
+- Windows: Smart App Control blocked a PyTorch file once (22 December, 19:41); it loaded again seconds later. Python also failed to launch once at 19:55 and worked on retry.

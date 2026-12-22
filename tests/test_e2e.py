@@ -71,6 +71,7 @@ class Answerer(FakeAnswerer):
 
     def answer(self, question, documents=None):
         self.asked.append((question, documents))
+        self.release.wait(10)
         document = (documents or list(self.index.added))[0]
         source = Evidence("E1", 1, 31, "text", document)
         if "unknown" in question:
@@ -197,6 +198,7 @@ def test_history_keeps_the_answer_after_the_pdf_is_deleted(page, site):
     expect(page.locator(".question time")).to_contain_text("20")  # the date it was asked
     expect(page.locator(".answer")).to_contain_text("Revenue was 5 crore")
     expect(page.locator("#context")).to_contain_text("no longer available")
+    expect(page.locator("#viewer-message")).to_contain_text("This PDF is no longer available")
 
     ask(page, "And the year before?")
     expect(page.locator(".answer").last).to_contain_text("I'm sorry, report.pdf is no longer available")
@@ -204,8 +206,100 @@ def test_history_keeps_the_answer_after_the_pdf_is_deleted(page, site):
 
     page.get_by_role("button", name="New chat").click()
     expect(page.locator("#context")).to_be_hidden()
-    past.get_by_role("button", name="Remove from history").click()
+    past.get_by_role("button", name="Delete chat").click()  # first click only arms it
+    past.get_by_role("button", name="Delete chat").click()
     expect(page.locator("#history li")).to_have_count(0)
+
+
+def test_chats_are_separate_and_can_be_switched_between(page, site):
+    page.goto(site.url)
+    for name, text in (("first.pdf", "one"), ("second.pdf", "two")):
+        add(page, name, pdf_bytes(text=text))
+        expect(row(page, name)).to_contain_text("Ready", timeout=15000)
+    questions = page.locator(".question")
+
+    row(page, "first.pdf").get_by_role("checkbox").check()
+    ask(page, "What about the first?")
+    expect(page.locator(".answer")).to_contain_text("Revenue was 5 crore")
+
+    page.get_by_role("button", name="New chat").click()
+    expect(questions).to_have_count(0)
+    expect(page.locator("#viewer-title")).to_have_text("No page open")
+    expect(row(page, "first.pdf").get_by_role("checkbox")).not_to_be_checked()
+    row(page, "second.pdf").get_by_role("checkbox").check()
+    ask(page, "What about the second?")
+    expect(page.locator(".answer")).to_contain_text("Revenue was 5 crore")
+    ask(page, "And one more?")
+    expect(questions).to_have_count(2)
+
+    chats = page.locator("#history li")
+    expect(chats).to_have_count(2)
+    expect(chats.filter(has_text="the second?")).to_contain_text("2 questions")
+    chats.filter(has_text="the first?").get_by_role("button").first.click()
+    expect(questions).to_have_count(1)
+    expect(questions).to_contain_text("What about the first?")
+    expect(row(page, "first.pdf").get_by_role("checkbox")).to_be_checked()
+    expect(page.locator("#viewer-source")).to_contain_text("first.pdf")
+    first, second, again = (documents for _, documents in site.answerer.asked)
+    assert first != second and second == again
+
+    page.reload()  # everything is still there, with each chat's own ticks
+    chats.filter(has_text="the second?").get_by_role("button").first.click()
+    expect(questions).to_have_count(2)
+    expect(row(page, "second.pdf").get_by_role("checkbox")).to_be_checked()
+    expect(row(page, "first.pdf").get_by_role("checkbox")).not_to_be_checked()
+
+
+def test_an_answer_goes_to_the_chat_that_asked_for_it(page, site):
+    page.goto(site.url)
+    add(page, "report.pdf", pdf_bytes())
+    expect(row(page, "report.pdf")).to_contain_text("Ready", timeout=15000)
+
+    site.answerer.release.clear()
+    ask(page, "Slow question?")
+    expect(page.locator(".answer")).to_contain_text("One moment")
+    page.get_by_role("button", name="New chat").click()
+    page.get_by_label("Your question").fill("half typed")
+    site.answerer.release.set()
+
+    slow = page.locator("#history li").filter(has_text="Slow question?")
+    expect(slow).to_have_count(1)
+    expect(page.locator(".answer")).to_have_count(0)  # the new chat stays empty
+    expect(page.locator("#viewer-title")).to_have_text("No page open")
+    slow.get_by_role("button").first.click()
+    expect(page.locator(".answer")).to_contain_text("Revenue was 5 crore")
+    expect(page.locator("#viewer-title")).to_contain_text("Page 31")
+    expect(page.get_by_label("Your question")).to_have_value("")
+
+
+def test_the_passage_behind_an_answer_is_highlighted_and_scrolled_to(page, site):
+    page.goto(site.url)
+    text = "\n".join(["Nothing of interest here."] * 38 + ["Total revenue came to 5 crore."])
+    add(page, "long.pdf", pdf_bytes(text=text))
+    expect(row(page, "long.pdf")).to_contain_text("Ready", timeout=15000)
+    ask(page, "What was revenue?")
+    note = page.locator("#viewer-note")
+    expect(note).to_contain_text("Highlighted")
+    expect_page_image(page)
+    assert "about=" in page.locator("#viewer-image").get_attribute("src")
+    for _ in range(50):
+        if page.locator(".viewer-body").evaluate("box => box.scrollTop") > 100:
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail("the viewer did not scroll to the passage")
+
+    page.get_by_role("button", name="Highlighted evidence").click()
+    expect(note).to_be_hidden()
+    assert "about=" not in page.locator("#viewer-image").get_attribute("src")
+
+
+def test_a_page_without_the_answers_wording_says_so(page, site):
+    page.goto(site.url)
+    add(page, "report.pdf", pdf_bytes(text="hello"))
+    expect(row(page, "report.pdf")).to_contain_text("Ready", timeout=15000)
+    ask(page, "What was revenue?")
+    expect(page.locator("#viewer-note")).to_contain_text("I couldn't find matching text")
 
 
 def test_a_file_that_is_not_a_pdf_is_explained(page, site):

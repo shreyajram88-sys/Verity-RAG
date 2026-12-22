@@ -15,7 +15,7 @@ import subprocess
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
@@ -30,6 +30,8 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.agent.llm import ModelUnavailable
+from src.agent.scope import named_documents
+from src.api.highlight import find_evidence, mark_page
 from src.api.history import History
 from src.api.jobs import JobStore
 from src.config import LOCAL_HOSTS, PROJECT_ROOT, Settings, get_settings
@@ -46,7 +48,7 @@ _POLICY = ("default-src 'self'; base-uri 'none'; form-action 'self'; frame-ances
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     document_ids: list[str] | None = Field(default=None, max_length=20)
-    history_id: int | None = None  # set when following up an earlier question
+    chat_id: int | None = None  # the chat this continues; none starts a new one
 
     @field_validator("question")
     @classmethod
@@ -54,6 +56,11 @@ class Question(BaseModel):
         if not value.strip():
             raise ValueError("the question is blank")
         return value.strip()
+
+
+# What to mark on a page: figures as printed, and the answer's sentences.
+Marks = Annotated[list[Annotated[str, Field(max_length=40)]], Query(max_length=6)]
+Claims = Annotated[list[Annotated[str, Field(max_length=600)]], Query(max_length=6)]
 
 
 def _event(name: str, data) -> str:
@@ -186,26 +193,54 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
             document["available"] = available(document["document_id"])
         return entry
 
-    def remember(question: Question, result, sources: list[dict]) -> int:
+    def remember(question: Question, result, sources: list[dict]) -> dict:
         cited = [c.document_id for c in result.citations if c.document_id]
         ids = list(dict.fromkeys(cited or question.document_ids
                                  or [j.document_id for j in store.all() if j.status == "ready"]))
         documents = [{"document_id": i, "name": job.name} for i in ids if (job := store.get(i))]
-        return history.add(question.question, documents, {
+        entry_id, chat_id = history.add(question.question, documents, {
             "sentences": [{"text": s.text, "labels": list(s.labels)} for s in result.sentences],
-            "sources": sources, "abstained": result.abstained, "message": result.reason})
+            "sources": sources, "abstained": result.abstained, "message": result.reason},
+            question.chat_id, question.document_ids)
+        return {"id": entry_id, "chat_id": chat_id}
 
-    def gone(question: Question) -> str | None:
-        """An apology naming the PDFs a question needs that are no longer here."""
-        missing = [i for i in question.document_ids or [] if not available(i)]
-        if not missing:
-            return None
-        entry = history.get(question.history_id) if question.history_id else None
-        names = [d["name"] for d in (entry or {}).get("documents", [])
-                 if d["document_id"] in missing]
-        which = ", ".join(names) or "that PDF"
-        return (f"I'm sorry, {which} is no longer available. "
+    def sorry(documents: list[dict]) -> str:
+        names = ", ".join(d["name"] for d in documents) or "that PDF"
+        return (f"I'm sorry, {names} is no longer available. "
                 "Please add it again to get your answers.")
+
+    def deleted(documents: list[dict]) -> list[dict]:
+        return [d for d in documents if not available(d["document_id"])]
+
+    def plan(question: Question) -> tuple[str | None, list[str] | None]:
+        """An apology if the PDF needed has gone, and which PDFs to try first.
+
+        Ticked PDFs are the only ones used. Otherwise a chat keeps to the PDF it has been
+        about, unless the question names another. A new chat has no preference.
+        """
+        used = history.documents(question.chat_id) if question.chat_id else []
+        if question.document_ids:
+            missing = [i for i in question.document_ids if not available(i)]
+            known = {d["document_id"]: d for d in history.documents()}
+            return (sorry([known[i] for i in missing if i in known]) if missing else None,
+                    question.document_ids)
+        ready = [{"document_id": j.document_id, "name": j.name}
+                 for j in store.all() if j.status == "ready"]
+        if not used or named_documents(question.question, ready):
+            return None, None
+        missing = deleted(used)
+        named = named_documents(question.question, missing)
+        if named or len(missing) == len(used):
+            return sorry([d for d in missing if not named or d["document_id"] in named]), None
+        return None, [i for i in history.last_answered(question.chat_id) if available(i)] or None
+
+    def respond(answerer, question: Question, first: list[str] | None):
+        result = answerer.answer(question.question, first)
+        if result.abstained and first and not question.document_ids:
+            wider = answerer.answer(question.question, None)  # perhaps another PDF knows
+            if not wider.abstained:
+                return wider
+        return result
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -311,40 +346,48 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         for extracted in settings.processed_dir.glob(f"{document_id}-v*"):
             shutil.rmtree(extracted)  # the document's text and figure images
 
-    @app.get("/documents/{document_id}/pages/{number}.png")
-    def page_image(document_id: str, number: int,
-                   mark: Annotated[list[Annotated[str, Field(max_length=40)]],
-                                   Query(max_length=6)] = []):
+    @contextmanager
+    def opened_page(document_id: str, number: int):
         job = known(document_id)
         if not Path(job.path).is_file():
             raise HTTPException(404, "the original file is not available")
         with pymupdf.open(job.path) as source:
             if not 1 <= number <= source.page_count:
                 raise HTTPException(404, "no such page")
-            page = source[number - 1]
-            for term in mark:  # highlighted on a throwaway copy; the file is not changed
-                for found in page.search_for(term) if term.strip() else []:
-                    page.draw_rect(found + (-2, -1, 2, 1), color=(0.15, 0.55, 0.72),
-                                   fill=(0.3, 0.75, 0.9), fill_opacity=0.35, width=0.8)
+            yield source[number - 1]
+
+    @app.get("/documents/{document_id}/pages/{number}.png")
+    def page_image(document_id: str, number: int, mark: Marks = [], about: Claims = []):
+        with opened_page(document_id, number) as page:
+            if mark or about:  # drawn on a throwaway copy; the file is not changed
+                mark_page(page, find_evidence(page, about, mark))
             image = page.get_pixmap(dpi=130).tobytes("png")
         return Response(image, media_type="image/png")
 
-    @app.get("/history")
-    async def past_questions():
-        return [with_availability(entry) for entry in history.all()]
+    @app.get("/documents/{document_id}/pages/{number}/evidence")
+    def page_evidence(document_id: str, number: int, mark: Marks = [], about: Claims = []):
+        """What would be marked: the text, how far down it is, and how well it matches."""
+        with opened_page(document_id, number) as page:
+            found = find_evidence(page, about, mark)
+        return {"passages": [p.text for p in found.passages], "figures": len(found.figures),
+                "has_text": found.has_text, "close": found.close, "top": found.top}
 
-    @app.get("/history/{entry_id}")
-    async def past_answer(entry_id: int):
-        entry = history.get(entry_id)
-        if entry is None:
-            raise HTTPException(404, "no such question")
-        return with_availability(entry)
+    @app.get("/chats")
+    async def chats():
+        return [with_availability(chat) for chat in history.chats()]
 
-    @app.delete("/history/{entry_id}", status_code=204)
-    async def forget_one(entry_id: int):
-        history.delete(entry_id)
+    @app.get("/chats/{chat_id}")
+    async def one_chat(chat_id: int):
+        found = history.chat(chat_id)
+        if found is None:
+            raise HTTPException(404, "no such chat")
+        return with_availability(found)
 
-    @app.delete("/history", status_code=204)
+    @app.delete("/chats/{chat_id}", status_code=204)
+    async def forget_one(chat_id: int):
+        history.delete(chat_id)
+
+    @app.delete("/chats", status_code=204)
     async def forget_all():
         history.delete()
 
@@ -365,12 +408,19 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
 
         async def stream():
             try:
-                if apology := gone(body):
+                apology, first = plan(body)
+                result = None if apology else await asyncio.wait_for(
+                    state.engine.run(lambda a: respond(a, body, first)), CHAT_TIMEOUT)
+                if result and result.abstained and not body.document_ids:
+                    # Better than "not found" when the question names a PDF that was deleted.
+                    lost = deleted(history.documents())
+                    named = named_documents(body.question, lost)
+                    if named:
+                        apology = sorry([d for d in lost if d["document_id"] in named])
+                if apology:
                     yield _event("unavailable", {"message": apology})
                     yield _event("done", {})
                     return
-                result = await asyncio.wait_for(state.engine.run(
-                    lambda a: a.answer(body.question, body.document_ids)), CHAT_TIMEOUT)
                 # Sentences are sent only after each has been checked.
                 if result.abstained:
                     yield _event("abstain", {"message": result.reason})
@@ -380,7 +430,7 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                             "document_id": c.document_id, "figures": c.figures}
                            for c in result.citations]
                 yield _event("sources", sources)
-                yield _event("saved", {"id": remember(body, result, sources)})
+                yield _event("saved", remember(body, result, sources))
                 yield _event("done", {})
             except ModelUnavailable as error:
                 yield _event("error", {"message": str(error)})

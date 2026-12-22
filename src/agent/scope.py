@@ -18,6 +18,13 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z]+", text.lower()) if len(w) > 2}
 
 
+def named_documents(question: str, documents: list[dict]) -> list[str]:
+    """Documents whose file name shares a distinctive word with the question."""
+    asked = _words(question)
+    return [d["document_id"] for d in documents
+            if asked & (_words(d["name"].rsplit(".", 1)[0]) - _GENERIC)]
+
+
 def choose_documents(question: str, index, selected: list[str] | None = None) -> list[str] | None:
     if selected:
         return selected
@@ -26,9 +33,7 @@ def choose_documents(question: str, index, selected: list[str] | None = None) ->
         return None
 
     asked = _words(question)
-    named = [d["document_id"] for d in documents
-             if asked & (_words(d["name"].rsplit(".", 1)[0]) - _GENERIC)]
-    if named:
+    if named := named_documents(question, documents):
         return named
 
     if asked & {"consolidated", "standalone"}:
