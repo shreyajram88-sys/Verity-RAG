@@ -8,9 +8,9 @@ It runs on my own laptop, so the link works only while the laptop is on. New acc
 
 ## Demo video
 
-[![Watch the demo video](docs/demo/preview.jpg)](docs/demo/verity-demo.mp4)
+[![Watch the demo video](docs/demo/preview.jpg)](https://github.com/shreyajram88-sys/Verity-RAG/raw/main/docs/demo/verity-demo.mp4)
 
-[Watch the demo](docs/demo/verity-demo.mp4) (5 minutes, with voice): creating an account, logging in, asking questions, and what to do when something goes wrong. The accounts and passwords in it are made up.
+[Watch the demo](https://github.com/shreyajram88-sys/Verity-RAG/raw/main/docs/demo/verity-demo.mp4) (5 minutes, with voice; it downloads as a 7 MB file): creating an account, logging in, asking questions, and what to do when something goes wrong. The accounts and passwords in it are made up.
 
 ## Everyday use
 
