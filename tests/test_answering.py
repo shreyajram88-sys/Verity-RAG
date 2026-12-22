@@ -343,3 +343,31 @@ SIDE_BY_SIDE = [
 ])
 def test_the_right_column_is_used_when_both_kinds_share_a_table(sentence, ok):
     assert bool(check_sentences(sentence, "What was it?", SIDE_BY_SIDE)) is ok
+
+
+# Pages 316 and 107: the second gives ₹444 crore as one part of the change, not the change.
+CHANGES = [
+    Evidence("F1", 285, 316, "Consolidated statement, Goodwill (Assets > Non-current assets). fiscal "
+             "2026: ₹ 12,117 crore; fiscal 2025: ₹ 10,106 crore. Change: increase of ₹ 2,011 crore (19.90%)."),
+    Evidence("E3", 76, 107, "The increase during the year is primarily attributable to goodwill "
+             "recognized on the acquisition of MRE Consulting Ltd., amounting to ₹444 crore, along "
+             "with a translation difference of ₹1,567 crore."),
+    Evidence("E4", 80, 111, "There was an increase in trade receivables of ₹1,200 crore. Other income "
+             "grew by ₹300 crore. Higher revenue of ₹9,000 crore was reported."),
+]
+
+
+@pytest.mark.parametrize("sentence, ok", [
+    ("This amount represents an increase of ₹444 crore from the previous year due to acquisitions "
+     "and foreign currency translation differences [E3].", False),  # word for word
+    ("Goodwill saw a rise of ₹1,567 crore [E3].", False),
+    ("The increase in goodwill of ₹444 crore came from acquisitions [E3].", False),
+    ("This is an increase of ₹2,011 crore (19.90%) [F1].", True),
+    ("Acquisitions added ₹444 crore to goodwill [E3].", True),  # what the page does say
+    ("Trade receivables had an increase of ₹1,200 crore [E4].", True),
+    ("There was growth of ₹300 crore in other income [E4].", True),
+    ("Higher revenue of ₹9,000 crore was reported [E4].", True),  # an amount, not a change
+    ("This is an increase of 19.90% [F1].", True),
+])
+def test_a_part_of_a_change_is_not_given_as_the_change(sentence, ok):
+    assert bool(check_sentences(sentence, "What was goodwill?", CHANGES)) is ok

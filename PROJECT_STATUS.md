@@ -328,3 +328,11 @@ Known faults:
 - Chosen: Tailscale Funnel (free, stable address). Cloudflare quick tunnels do not support the streaming that answers use.
 - Tested through the real link over the public internet, as an invited visitor on a phone-sized screen in Edge: sign-up, shared PDFs, a right answer in 10 s, the highlighted page, adding and deleting a PDF, and the browser's own install offer. Strangers get 401 for everything private and 403 without an invite.
 - Not tested: a physical phone, and several visitors at once through the link.
+
+### A part of a change given as the whole change (22 December 2026)
+
+- Asked for consolidated goodwill, the app added "an increase of ₹444 crore". That is the acquisitions part; the change is ₹2,011 crore.
+- "An increase of X" is now checked like "increased by X": the cited source must itself give X as the change.
+- All 124 scored questions, same model drafts with and without the check: no answer changed (67 of 76 figure questions right, 84 of 91 answered, 33 of 33 correctly declined). Earlier the same day 85 were answered; the difference is there without the check too, so it did not cause it.
+- Not caught: changes given only as a percentage, and other wrong meanings of a figure that is in the source.
+- 359 tests pass.

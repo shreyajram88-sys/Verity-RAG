@@ -25,6 +25,11 @@ _DOWN = re.compile(r"\b(?:decreas|fell|fall|declin|lower|reduc|drop)\w*", re.IGN
 _FROM_TO = re.compile(rf"\bfrom\s+{_NUM}.{{0,90}}?\bto\s+{_NUM}")
 _BY = re.compile(rf"(?:{_UP.pattern}|{_DOWN.pattern})(?:\s+\w+){{0,2}}?\s+by\s+"
                  rf"(?:approximately\s+|about\s+|around\s+)?{_NUM}(?![\d,.]*\s*%)", re.IGNORECASE)
+# "an increase of 444", "a decline in revenue of 20"; not "higher revenue of 9,000", an amount.
+_CHANGE_OF = (r"\b(?:increase|decrease|rise|growth|gain|decline|reduction|fall|drop)"
+              r"(?:\s+in(?:\s+[\w'’-]+){1,5}?)?\s+of\s+")
+_CHANGE_SIZE = re.compile(rf"{_CHANGE_OF}(?:approximately\s+|about\s+|around\s+)?(?:US)?\$?{_NUM}"
+                          r"(?![\d,.]*\s*%)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -73,15 +78,19 @@ def claimed_figures(sentence: str) -> set[Decimal]:
 
 def _change_is_consistent(sentence: str, labels: tuple[str, ...],
                           sources: dict[str, Evidence]) -> bool:
-    """A change must point the right way, and its size must be given, not worked out."""
+    """A change must point the right way, and its size must be given, not worked out.
+
+    The source has to call it the change: one part of an increase is not the increase.
+    """
     text = _without_periods(sentence)
     up, down = bool(_UP.search(text)), bool(_DOWN.search(text))
     for old, new in _FROM_TO.findall(text):
         old, new = (Decimal(n.replace(",", "")) for n in (old, new))
         if (up and not down and new < old) or (down and not up and new > old):
             return False
-    for size in _BY.findall(text):
-        stated = re.compile(rf"(?:\bby|increase of|decrease of)\s+₹?\s*{re.escape(size)}(?![\d,])")
+    for size in _BY.findall(text) + _CHANGE_SIZE.findall(text):
+        stated = re.compile(rf"(?:\bby\s+|{_CHANGE_OF})(?:US)?[₹$]?\s*{re.escape(size)}(?![\d,])",
+                            re.IGNORECASE)
         if not any(label.startswith("F") and size in sources[label].text
                    or stated.search(sources[label].text) for label in labels):
             return False
