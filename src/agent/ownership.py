@@ -1,7 +1,7 @@
-"""Whose figure is it, for which year, and did it go up or down?
+"""Whose figure is it, for which year, what does it measure, and did it go up or down?
 
 A sentence is only faulted when the source clearly gives the figure to something else,
-to another year, or as a change the other way. Wherever the source does not make that
+to another year, as a share and not an amount, or as a change the other way. Wherever the source does not make that
 clear, the sentence is left alone.
 """
 
@@ -60,6 +60,16 @@ _COMPARED = re.compile(r"\b(?:from|than|against|versus|compared\s+(?:to|with))\s
                        r"(?:US)?[₹$]?\s*$", re.IGNORECASE)
 _FACT = re.compile(r"(?:Table\.|\w+ statement,)\s+(.+?)(?:\s\([^)]*>[^)]*\)|\s\([A-Z][^)]*\))?\.\s+fiscal 20\d\d:")
 
+# What a percentage is a share of.
+_SHARES_OF = (("gdp", re.compile(r"\bGDP\b|gross domestic product|\bburden\b", re.IGNORECASE)),
+              ("world", re.compile(r"\b(?:world|global|globally|worldwide)\b", re.IGNORECASE)),
+              ("revenue", re.compile(r"\bof\s+(?:[\w'’]+\s+){0,2}revenues?\b", re.IGNORECASE)))
+_SHARE = re.compile(r"\b(?:shares?|percentages?|proportion|portion|burden|account(?:s|ed|ing)?|represent\w*|GDP)\b|"
+                    r"(?:%|per\s?cent)\s+of\b", re.IGNORECASE)
+_CHANGED_BY = re.compile(r"\bby\s+(?:about\s+|around\s+|approximately\s+)?$", re.IGNORECASE)
+_CHANGE_NEXT = re.compile(r"\s*\)?\s*(?:%|per\s?cent)?\s*(?:year-on-year\s+)?"
+                          rf"(?:{_UP}|{_DOWN}|growth)\b", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class Figure:
@@ -75,6 +85,8 @@ class Figure:
     part: tuple[bool, ...] = ()  # for each owner: is there a total beside it?
     columns: frozenset[frozenset[str]] = frozenset()  # what else the table has columns for
     earlier: bool = False
+    unit: str = ""  # "money" or "percent"
+    share_of: str = ""  # "gdp", "world", "revenue", or "change" for a percentage change
 
 
 def _plain(text: str) -> str:
@@ -159,6 +171,44 @@ def _respectively(text: str, spots: list) -> list[str] | None:
     return items if len(items) == len(spots) else None
 
 
+def _unit(text: str, start: int, end: int) -> str:
+    if re.match(r"\s*\]?\)?\s*(?:%|per\s?cent)", text[end:], re.IGNORECASE) or re.search(
+            r"(?:%|per\s?cent)\s*$", text[start:end], re.IGNORECASE):
+        return "percent"
+    if re.search(r"[₹$]\s*$", text[:start]) or re.match(r"\s*crore\b", text[end:], re.IGNORECASE):
+        return "money"
+    return ""
+
+
+def _share_of(text: str, start: int, end: int, before: int, after: int) -> str:
+    """What a percentage is of: said just after it, or else before it ("share of GDP was 40%")."""
+    if _CHANGED_BY.search(text[:start]) or _CHANGE_NEXT.match(text[end:]):
+        return "change"
+    following, leading = text[end:after][:60], text[before:start]
+    for part in (following if re.match(r"\s*\)?\s*(?:%|per\s?cent)?\s*of\b", following, re.IGNORECASE) else "",
+                 leading if _SHARE.search(leading) else ""):
+        found = [(m.start(), name) for name, pattern in _SHARES_OF if (m := pattern.search(part))]
+        if found:
+            return min(found)[1]
+    return ""
+
+
+def _column_measure(label: str, heading: str) -> tuple[str, str]:
+    """The unit and base a table gives a figure, if its row and column agree on one."""
+    text = f"{label} | {heading}"
+    percent = bool(re.search(r"%|\bper\s?cent(?:age)?\b", text, re.IGNORECASE))
+    money = bool(re.search(r"[₹$]|\bcrore\b", text, re.IGNORECASE))
+    if percent == money:
+        return "", ""
+    if money:
+        return "money", ""
+    if _MOVED.search(text) or "growth" in text.lower():
+        return "percent", "change"
+    named = [name for name, pattern in _SHARES_OF if _SHARE.search(text.replace("%", "percentage"))
+             and pattern.search(text)]
+    return "percent", named[0] if len(named) == 1 else ""
+
+
 def _way_near(text: str, start: int, end: int) -> str:
     """The direction given by the closest word for one, or nothing for "rose to 5"."""
     if re.search(r"\b(?:to|at)\s+(?:an?\s+|estimated\s+)*(?:US)?[₹$]?\s*$", text[:start]):
@@ -194,7 +244,11 @@ def _described(text: str) -> list[tuple[Figure, tuple[str, ...]]]:
         if not since and sum(s[3] for s in spots) == 1:
             since = everywhere[1]
         way = _way_near(text[left:right], start - left, max(end, start + 1) - left) if change else ""
-        described.append((Figure(value, (_names(scope),), about, since, change, way, earlier=earlier),
+        unit = _unit(text, start, end)
+        share_of = _share_of(text, start, end, max([left, *(s[2] for s in spots[:n])]),
+                             min([len(text), *(s[1] for s in spots[n + 1:])])) if unit == "percent" else ""
+        described.append((Figure(value, (_names(scope),), about, since, change, way, earlier=earlier,
+                                 unit=unit, share_of=share_of),
                           (clause, scope, text)))
     return described
 
@@ -240,8 +294,10 @@ def _in_table(headings: list[str], rows: list[list[str]]) -> Iterable[Figure]:
             down = bool(re.match(r"\s*[(\[]?\s*[-−–]\s*\d|\s*\(\s*\d", cell))
             sided = change and not _WAY.search(f"{label} {heading}".replace("more", ""))
             way = ("down" if down else "up") if sided else ""
+            unit, share_of = _column_measure(label, heading)
             yield from (Figure(abs(n), (_label_words(label), _label_words(heading)), years, since, change, way,
-                               table=True, part=(total_row, total_column), columns=named) for n in numbers_in(cell))
+                               table=True, part=(total_row, total_column), columns=named,
+                               unit=unit, share_of=share_of) for n in numbers_in(cell))
 
 
 def figures_in(source: str) -> list[Figure]:
@@ -254,7 +310,9 @@ def figures_in(source: str) -> list[Figure]:
         given = re.findall(rf"fiscal (20\d\d): (?:₹ )?-?{_VALUE}", levels)
         years = sorted({year for year, _ in given})
         way = _way_near(stated, len(stated), len(stated)) if stated else ""
-        return [Figure(Decimal(v.replace(",", "")), owners, frozenset([y]), table=True) for y, v in given] + [
+        unit = "money" if "₹" in levels else "percent" if re.search(r"\d\s?%", levels) else ""
+        return [Figure(Decimal(v.replace(",", "")), owners, frozenset([y]), table=True, unit=unit)
+                for y, v in given] + [
             Figure(n, owners, frozenset(years[-1:]), frozenset(years[:-1]), True, way, table=True)
             for n in numbers_in(stated)]
     found: list[Figure] = []
@@ -306,6 +364,18 @@ def _same(claimed: Decimal, given: Decimal) -> bool:
                                 and given.quantize(claimed, rounding=ROUND_HALF_UP) == claimed)
 
 
+def _measures_the_same(claim: Figure, texts: tuple[str, ...], figure: Figure) -> bool:
+    """Not a share where the source gives an amount, nor a share of something else."""
+    if claim.unit and figure.unit and claim.unit != figure.unit:
+        return False
+    if claim.unit != "percent" or not figure.share_of:
+        return True
+    if claim.share_of:
+        return claim.share_of == figure.share_of
+    # "Spending was 40 per cent": of what? Fine if the sentence or the question says it is a share.
+    return figure.share_of == "change" or any(map(_SHARE.search, texts))
+
+
 def _judged(claims: list, question: str) -> list:
     """A number from the question, as in "above 10 million", is not a finding."""
     asked = numbers_in(question)
@@ -342,6 +412,8 @@ def belongs(sentence: str, question: str, cited: list[str], evidence: list[str])
 
     def fits(claim: Figure, texts: tuple[str, ...], figure: Figure) -> bool:
         if not all(whose(texts, figure, axis) for axis in range(len(figure.owners))):
+            return False
+        if not _measures_the_same(claim, texts, figure):
             return False
         said = claim.years or (frozenset() if claim.since else asked_years)
         if figure.years and said and not claim.earlier and not figure.years & (said | claim.since):

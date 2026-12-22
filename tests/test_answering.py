@@ -663,3 +663,49 @@ def test_a_headcount_is_not_a_different_figure_for_a_rate():
     count = _several([("Fiscal 2026", "3,28,129"), ("Fiscal 2025", "3,23,578")], page=167, unit="")
     facts = table_facts("What was the turnover rate for permanent employees?", TURNOVER + count)
     assert not any("state both" in fact.text for fact in facts)
+
+
+# SIPRI pages 1, 2 and 8 and Infosys page 78, shortened: amounts beside shares of different things.
+SHARES = [
+    Evidence("E1", 1, None, "Ukraine, the seventh largest spender in 2025, increased its spending by 20 per cent to an "
+             "estimated $84.1 billion, or 40 per cent of its GDP.\nThe military expenditure of the 32 NATO members "
+             "amounted to $1581 billion in 2025, or 55 per cent of spending globally."),
+    Evidence("E2", 2, None, "Country | Spending ($ b.), 2025 | Change in spending (%) 2024-25 | Spending as a share of "
+             "GDP (%) 2025 | Share of world spending (%), 2025\nUkraine | 84.1 | 20 | 40 | 2.9\n"
+             "South Korea | 47.8 | 2.5 | 2.6 | 1.7"),
+    Evidence("E3", 78, 109, "Particulars | Consolidated 2026 | Consolidated As a % of revenue\n"
+             "Cost of technical sub-contractors | 15,421 | 8.6"),
+    Evidence("F1", 80, 111, "Table. Segmental operating margin (%) Retail. fiscal 2026: 30.7 %; fiscal 2025: 32.3 %. "
+             "Change: decrease of 1.6 percentage points."),
+]
+
+
+@pytest.mark.parametrize("sentence, question, ok", [
+    # A share given as money, or money as a share.
+    ("Ukraine spent $40 billion on its military in 2025 [E1].", "", False),
+    ("Ukraine spent $2.9 billion on its military in 2025 [E2].", "", False),
+    ("South Korea spent 47.8% of its GDP on its military in 2025 [E2].", "", False),
+    ("Technical sub-contractors cost ₹8.6 crore in fiscal 2026 [E3].", "", False),
+    ("The Retail margin was ₹30.7 crore in fiscal 2026 [F1].", "", False),
+    # A share with nothing to say it is one.
+    ("Ukraine's military spending was 40 per cent in 2025 [E1].", "What was Ukraine's military spending?", False),
+    # A share of the wrong thing.
+    ("Ukraine spent 2.9 per cent of its GDP on its military in 2025 [E2].", "", False),
+    ("South Korea accounted for 2.6 per cent of world military spending in 2025 [E2].", "", False),
+    ("NATO members spent 55 per cent of their GDP in 2025 [E1].", "", False),
+    ("Ukraine spent 20 per cent of its GDP on its military in 2025 [E1].", "", False),
+    # Right, mostly word for word from the model.
+    ("Ukraine's estimated military spending in 2025 was $84.1 billion [E2], representing 40 per cent of its GDP [E2] "
+     "and 2.9 per cent of world spending [E2].", "", True),
+    ("South Korea's military expenditure was $47.8 billion in 2025 [E2].", "", True),
+    ("Its share of world spending was 1.7% [E2].", "What was South Korea's share of world spending?", True),
+    ("Ukraine spent the largest share of its GDP on its military in 2025 at 40 per cent [E1].", "", True),
+    ("Ukraine led with 40 per cent [E1].", "Which country spent the largest share of its GDP on its military?", True),
+    ("NATO members accounted for 55 per cent of world military spending [E1].", "", True),
+    ("Ukraine's military burden was 40% in 2025 [E2].", "", True),
+    ("The cost of technical sub-contractors was ₹15,421 crore, which represented 8.6% of revenue [E3].", "", True),
+    ("Ukraine's spending rose by 20% to $84.1 billion [E1].", "", True),
+    ("Retail had a margin of 30.7%, a decrease of 1.6 percentage points [F1].", "", True),
+])
+def test_a_share_is_not_an_amount_or_a_share_of_something_else(sentence, question, ok):
+    assert bool(check_sentences(sentence, question, SHARES)) is ok

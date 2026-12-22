@@ -353,5 +353,13 @@ Known faults:
 - 124 questions: 67 of 76 figure questions right, 84 of 91 answered, 33 of 33 correctly declined, as before. Two answers changed: the turnover answer lost its false 13.2%, and one was reworded. The model was asked again for the 5 questions whose sources changed; the other drafts were replayed.
 - None of 3,635 real sentences with a figure rejected; 3 of 1,035 statements built from the tables rejected.
 - Wrong versions caught: table rows 479 of 668, table years 829 of 1,035, countries in running text 47 of 91, segments 12 of 12 (a small sample).
-- Not caught: mistakes the page's wording does not make clear, the same number printed for both names, and a figure given for the wrong measure (a share given as spending).
+- Not caught: mistakes the page's wording does not make clear, and the same number printed for both names.
 - 460 tests pass.
+
+### A share given as an amount, or as a share of something else (22 December 2026)
+
+- `src/agent/ownership.py` also compares what a figure measures: money or a percentage, and for percentages whether it is a share of GDP, of world spending, of revenue, or a change.
+- Built from the PDFs: 533 of 540 mixed-up table statements caught, 24 of 24 mixed-up sentences caught, 0 of 197 true ones rejected. Most of these come from the SIPRI tables.
+- 124 questions: 67 of 76 figure questions right, 84 of 91 answered, 33 of 33 correctly declined. No answer changed because of this check.
+- Not caught: other mix-ups of measure where both are amounts, such as revenue given as profit, unless the names or years show it.
+- 480 tests pass.
