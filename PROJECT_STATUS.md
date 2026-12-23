@@ -387,3 +387,12 @@ Known faults:
 - `frontend/privacy.html` says what is saved and who can see it. Visitors are no longer told which folder holds the data.
 - The answering code is unchanged.
 - The demo video was recorded again to show open sign-up, the limits, the privacy page and account deletion.
+
+## A backup PDF reader (23 December 2026)
+
+- Smart App Control began blocking `docling_parse`, so new PDFs failed. When that file will not load, `src/ingestion/backup_reader.py` is used: docling's own pypdfium2 reader. It is checked for each batch of pages, so the usual reader returns by itself. Windows protection is untouched.
+- By itself that reader kept printed dashes, which lost every decrease in the SIPRI table, and joined numbers printed close together (15 of 223 found on one Stanford page). Dashes are now rewritten, and it is given the place of each word from PyMuPDF.
+- Compared with the usual reader on 30 pages of three reports: 1,082 of 1,086 table numbers the same. The other 4 are left out, two of them because two table rows were joined. It also found 5 on an Infosys page that the usual reader missed.
+- Rotated pages use whole lines, so crowded tables on them may lose numbers.
+- Pages read this way are marked `backup_reader` in `pages.jsonl`. PDFs already added are not read again.
+- `test_library_imports[docling_parse.pdf_parser]` fails while the block lasts, on purpose: it reports the block.

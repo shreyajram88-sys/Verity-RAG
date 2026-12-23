@@ -22,6 +22,17 @@ def clean(text: str) -> str:
     return " ".join(text.replace("`", "₹").split())
 
 
+def tidy(text: str) -> str:
+    """Write the backup reader's text as the usual one does.
+
+    It keeps printed dashes, so "\u20137.5" would not be read as a number, and leaves a space
+    before some commas.
+    """
+    text = re.sub("[\u2010-\u2015\u2212]", "-", text)
+    text = re.sub(r"^\s*-\s+(?=\d)", "-", text)
+    return re.sub(r"(?<=\w)\s+,(?=\s)", ",", text)
+
+
 _PHYSICAL = re.compile(
     r"\(\s*in\s+(kilolitres|metric tonnes|tonnes|MWh|MWp|GJ|tCO2e)\s*\)", re.IGNORECASE)
 

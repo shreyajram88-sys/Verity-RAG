@@ -19,7 +19,7 @@ import pymupdf
 from src.config import get_settings
 from src.ingestion.chunking import pack
 from src.ingestion.tables import extract_cells, table_chunks
-from src.ingestion.text import MONEY, clean, find_unit
+from src.ingestion.text import MONEY, clean, find_unit, tidy
 
 log = logging.getLogger(__name__)
 
@@ -147,15 +147,42 @@ def _token_counter():
     return lambda text: len(tokenizer.encode(text, verbose=False))
 
 
-@lru_cache(maxsize=2)
-def _converter(ocr: bool):
+def reader_blocked() -> bool:
+    """Whether Windows refuses to load the usual PDF reader, as Smart App Control sometimes does.
+
+    Asked again for every batch, so the usual reader is back as soon as it loads.
+    """
+    try:
+        import docling_parse.pdf_parsers  # noqa: F401
+    except ImportError as error:
+        log.warning("using the backup PDF reader: %s", error)
+        return True
+    return False
+
+
+def _tidy_document(document) -> None:
+    for item, _ in document.iterate_items():
+        if getattr(item, "text", None):
+            item.text = tidy(item.text)
+    for table in document.tables:
+        for cell in table.data.table_cells:
+            cell.text = tidy(cell.text)
+
+
+@lru_cache(maxsize=4)
+def _converter(ocr: bool, backup: bool):
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
     options = PdfPipelineOptions(do_ocr=ocr, do_table_structure=True)
+    choice = {}
+    if backup:
+        from src.ingestion.backup_reader import BackupReader
+
+        choice["backend"] = BackupReader
     return DocumentConverter(
-        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
+        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options, **choice)})
 
 
 def _row_styles(table, page: pymupdf.Page, rows: int) -> list[tuple[int, int] | None] | None:
@@ -307,11 +334,18 @@ def _process(path: Path, pdf, infos: list[dict], outline: dict, document_id: str
              folder: Path) -> list[dict]:
     first, last = infos[0]["page"], infos[-1]["page"]
     try:
-        document = _converter(infos[0]["needs_ocr"]).convert(
+        backup = reader_blocked()
+        document = _converter(infos[0]["needs_ocr"], backup).convert(
             path, page_range=(first, last)).document
+        if backup:
+            _tidy_document(document)
         items = _items_by_page(document)
-        return [_build_page(info, items.get(info["page"], []), document, pdf[info["page"] - 1],
-                            outline[info["page"]], document_id, folder) for info in infos]
+        results = [_build_page(info, items.get(info["page"], []), document, pdf[info["page"] - 1],
+                               outline[info["page"]], document_id, folder) for info in infos]
+        if backup:
+            for result in results:
+                result["pages"][0]["warnings"].append("backup_reader")
+        return results
     except Exception as error:  # one bad page must not lose the others
         log.warning("pages %s-%s failed: %s", first, last, error)
         if len(infos) == 1:
