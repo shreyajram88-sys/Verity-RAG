@@ -172,6 +172,12 @@ def test_upload_ask_open_the_cited_page_and_delete(page, site):
     expect(page.locator("#documents li")).to_have_count(0)
 
 
+def login(site):
+    with httpx.Client(base_url=site.url) as api:
+        reply = api.post("/account/login", json={"username": "Ravi", "password": PASSWORD})
+        return reply.cookies["verity_session"]
+
+
 def service_worker_ready(page):
     page.evaluate("navigator.serviceWorker.ready.then(() => true)")
     page.reload()
@@ -347,6 +353,12 @@ def test_a_visitor_signs_up_asks_and_deletes_the_account(page, site):
     expect(page.locator("#attach")).to_be_hidden()
     expect(page.locator("#own-copy")).to_be_visible()
     expect(page.locator("#sign-ups")).to_be_hidden()
+
+    page.get_by_role("button", name="Log out").click()  # someone who has an account
+    expect(page.get_by_role("heading", name="Welcome back")).to_be_visible()
+    page.context.add_cookies([{"name": "verity_session", "value": login(site), "url": site.url}])
+    page.goto(site.url)
+    expect(page.locator("#who")).to_have_text("Ravi")
 
     page.get_by_role("button", name="Delete my account").click()
     fill(page, current="a wrong guess")

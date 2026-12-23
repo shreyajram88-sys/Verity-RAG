@@ -4,7 +4,7 @@ Ask questions about PDFs and get short answers that name the page they came from
 
 [![Watch the demo video](docs/demo/preview.jpg)](https://github.com/shreyajram88-sys/Verity-RAG/raw/main/docs/demo/verity-demo.mp4)
 
-**[▶ Watch the demo video](https://github.com/shreyajram88-sys/Verity-RAG/raw/main/docs/demo/verity-demo.mp4)** (5 minutes, with voice; it downloads as a 7 MB file)
+**[▶ Watch the demo video](https://github.com/shreyajram88-sys/Verity-RAG/raw/main/docs/demo/verity-demo.mp4)** (5 minutes, with voice; it downloads as a 10 MB file). The accounts and passwords in it are made up.
 
 **[Open the app](https://sj-verity-rag.tail359869.ts.net)**: <https://sj-verity-rag.tail359869.ts.net>
 
@@ -13,7 +13,6 @@ Create a free account and ask about the four PDFs already there: the Infosys ann
 - It runs on my own laptop, so the link works only while the laptop is on.
 - Please don't type anything private: chats are stored on that laptop. The [privacy note](https://sj-verity-rag.tail359869.ts.net/static/privacy.html) says what is saved, and you can delete your account at any time.
 - Visitors can't add PDFs. To use your own, [set up your own copy](#setting-up-from-scratch); your files then stay on your computer.
-- The video was made before sign-up was opened to everyone. It still shows an invite link and visitors adding PDFs; neither applies now.
 
 Everything runs on one computer: no paid services, and no internet once it is set up.
 

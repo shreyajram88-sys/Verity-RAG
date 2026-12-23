@@ -27,10 +27,15 @@ function element(tag, options = {}, ...children) {
 
 // A login can end elsewhere (another tab, a month passing). Reloading shows the login screen
 // and clears the last person's chats from this page.
+function showLogin() {
+  history.replaceState(null, "", "/#log-in");  // not the sign-up form new visitors see
+  location.reload();
+}
+
 async function api(url, options) {
   const response = await fetch(url, options);
   if (response.status === 401) {
-    location.reload();
+    showLogin();
     return new Promise(() => {});  // nothing more happens on this page
   }
   return response;
@@ -809,7 +814,7 @@ byId("log-out").addEventListener("click", async () => {
   try {
     await fetch("/account/logout", { method: "POST" });
   } finally {
-    location.reload();  // nothing of this account stays on the page
+    showLogin();  // nothing of this account stays on the page
   }
 });
 
@@ -828,7 +833,7 @@ async function start() {
   try {
     const account = await (await fetch("/account")).json();
     if (!account.username) {
-      return showAccount(account.first || account.open || invited() ? "signup" : "login", account.first);
+      return showAccount(account.first || invited() || (account.open && location.hash !== "#log-in") ? "signup" : "login", account.first);
     }
     showInvite(account.invite, account.open);
     byId("delete-account").hidden = account.owner;

@@ -386,4 +386,4 @@ Known faults:
 - **Delete my account** removes the account, its chats and any PDFs nobody else has. The first account cannot be deleted, because the next one would become the owner.
 - `frontend/privacy.html` says what is saved and who can see it. Visitors are no longer told which folder holds the data.
 - The answering code is unchanged.
-- The demo video still shows the older invite-only sign-up and a visitor adding a PDF.
+- The demo video was recorded again to show open sign-up, the limits, the privacy page and account deletion.
