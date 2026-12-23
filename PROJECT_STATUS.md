@@ -1,11 +1,22 @@
 # Project status
 
-## Current position
+## Current position (23 December 2026)
 
-- Phase 1 — workspace/environment inspection: **complete**.
-- Architecture documentation request: **complete** (target design documented; no application code implemented).
-- Phase 2 — project structure and configuration: **complete**.
-- Next incomplete development phase: **Phase 3 — PDF text, layout, table, image, and OCR extraction**.
+- **All phases of `docs/REVISED_PLAN.md` (0 to 7) are built**, except Docker Compose, which was optional.
+- Added since: installable app, accounts, a public link with open sign-up, stricter checks on figures in answers, and a backup PDF reader.
+
+Known limits:
+- Tables scored 80% on a random sample in Phase 2, against a 90% target. Answers can also be wrong, so check the highlighted source.
+- The questions used to measure accuracy have not been reviewed by the owner.
+- Not tested: a physical phone, and several visitors at once through the public link.
+- The public link works only while the owner's computer is on and online.
+- Windows is blocking the usual PDF reader, so new PDFs use the backup.
+
+The rest of this file is a dated record, oldest first. Later sections replace earlier ones.
+
+# Early record, before the revised plan
+
+Phase numbers in this part belong to the first plan, not to `docs/REVISED_PLAN.md`.
 
 ## Workspace findings
 
@@ -48,18 +59,11 @@
 - A structure/configuration check verified all 17 required files, loading the example `.env` values, and the configured ignore patterns.
 - The workspace has no `.git` directory, so Git's `check-ignore` command was unavailable; ignore coverage was checked directly against `.gitignore` patterns.
 
-## Unresolved
-
-- The `.venv` uses Python 3.13.14 rather than the recommended conservative Python 3.12 baseline for the planned Windows PyTorch path. Reassess before adding ML dependencies; if Python 3.12 is installed later, create a side-by-side environment rather than deleting or overwriting `.venv` without approval.
-- Future application components remain unimplemented.
-
-## Next steps
-
-1. Phase 3: implement PDF text, layout, table, image, and OCR extraction using the architecture in `docs/architecture.md`.
+# Record of the revised plan
 
 ## Phase 0 — foundations (21 December 2026): complete
 
-This section supersedes "Current position", "Unresolved" and "Next steps" above. The plan is `docs/REVISED_PLAN.md`; next is Phase 1 (golden set and evaluation harness).
+The plan is `docs/REVISED_PLAN.md`.
 
 - Local Git repository. Since 22 December 2026 it is also pushed to GitHub; no GitHub Actions.
 - Settings accept only local Ollama and localhost services; runtime data defaults to `C:\verity-data`.
@@ -307,7 +311,7 @@ Known faults:
 
 - `manifest.json`, `sw.js` and the icons are served from the root. Edge reports no installability problems. Icons are drawn by `python -m scripts.make_icons`.
 - The service worker keeps only the page's own files and always tries the server first. Uploads, answers, chats and PDF pages are never stored.
-- The server still accepts connections from this computer only, so phones cannot open or install it, and a shared link shows no preview.
+- At this point phones could not open or install it. That was added later; see "Use from phones and other computers".
 - 302 tests pass.
 
 ## Accounts (22 December 2026)
