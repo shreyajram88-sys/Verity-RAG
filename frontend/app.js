@@ -644,12 +644,14 @@ const field = (name) => form.elements[name];
 const SCREENS = {
   login: { title: "Welcome back", intro: "Log in to see your PDFs and chats.", button: "Log in",
     links: ["signup", "recover"] },
-  signup: { title: "Create your account", intro: "So your PDFs and chats are here when you come back.",
+  signup: { title: "Create your account", intro: "It's free, and your chats will be here when you come back.",
     button: "Create account", links: ["login"] },
   recover: { title: "Forgot your password?", button: "Set new password", links: ["login"],
     intro: "Use the recovery code you were given when you signed up." },
   change: { title: "Change your password", intro: "This logs you out on other browsers.",
     button: "Change password", links: ["cancel"] },
+  delete: { title: "Delete your account?", button: "Delete my account", links: ["cancel"],
+    intro: "This deletes your account, your chats and any PDFs you added. It can't be undone." },
 };
 let mode = "login";
 
@@ -695,10 +697,22 @@ function showCode(code) {
 // An invite link ends in #invite=CODE. That part is never sent to the server by itself.
 const invited = () => new URLSearchParams(location.hash.slice(1)).get("invite") || "";
 
-function showInvite(link) {
-  byId("copy-invite").hidden = byId("new-invite").hidden = !link;
+// Only the owner is given a link. While anyone can sign up, invites are not needed.
+function showInvite(link, open) {
+  byId("sign-ups").hidden = !link;
+  byId("sign-ups").textContent = open ? "Close sign-ups" : "Open sign-ups";
+  byId("sign-ups").dataset.open = open ? "yes" : "";
+  byId("copy-invite").hidden = byId("new-invite").hidden = !link || open;
   byId("copy-invite").dataset.link = link || "";
 }
+byId("sign-ups").addEventListener("click", async () => {
+  const response = await post("/account/sign-ups", { open: !byId("sign-ups").dataset.open });
+  if (!response.ok) return say(await detail(response), true);
+  const { open } = await response.json();
+  showInvite(byId("copy-invite").dataset.link, open);
+  say(open ? "Anyone with the link to Verity can now create an account."
+    : "Sign-ups are closed. New people now need your invite link.");
+});
 byId("copy-invite").addEventListener("click", async () => {
   const link = byId("copy-invite").dataset.link;
   try {
@@ -711,7 +725,7 @@ byId("copy-invite").addEventListener("click", async () => {
 byId("new-invite").addEventListener("click", async () => {
   const response = await api("/account/invite", { method: "POST" });
   if (!response.ok) return say(await detail(response), true);
-  showInvite((await response.json()).invite);
+  showInvite((await response.json()).invite, false);
   say("New invite link made. The old one no longer works.");
 });
 
@@ -722,12 +736,12 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const error = byId("account-error");
   error.textContent = "";
-  if (mode !== "login" && field("fresh").value !== field("again").value) {
+  if (mode !== "login" && mode !== "delete" && field("fresh").value !== field("again").value) {
     error.textContent = "The two new passwords are different. Please type them again.";
     return;
   }
   const username = field("username").value;
-  if (mode !== "change" && username.includes("@")) {  // usernames never contain one
+  if (!["change", "delete"].includes(mode) && username.includes("@")) {  // usernames never contain one
     error.textContent = mode === "signup"
       ? "Your username can't be an email. Please choose a name without the @ sign."
       : "That looks like an email. Please use your Verity username, not your email.";
@@ -741,6 +755,7 @@ form.addEventListener("submit", async (event) => {
       { username, code: field("code").value, password: field("fresh").value }),
     change: () => post("/account/password",
       { current: field("current").value, new: field("fresh").value }),
+    delete: () => post("/account/delete", { password: field("current").value }),
   };
   byId("account-submit").disabled = true;
   try {
@@ -749,6 +764,7 @@ form.addEventListener("submit", async (event) => {
       error.textContent = await detail(response);
       return;
     }
+    if (mode === "delete") return location.reload();  // nothing of this account stays here
     const account = await response.json();
     if (mode === "change") {
       showApp();
@@ -788,6 +804,7 @@ byId("code-saved").addEventListener("click", () => {
   start();
 });
 byId("change-password").addEventListener("click", () => showAccount("change"));
+byId("delete-account").addEventListener("click", () => showAccount("delete"));
 byId("log-out").addEventListener("click", async () => {
   try {
     await fetch("/account/logout", { method: "POST" });
@@ -811,9 +828,13 @@ async function start() {
   try {
     const account = await (await fetch("/account")).json();
     if (!account.username) {
-      return showAccount(account.first || invited() ? "signup" : "login", account.first);
+      return showAccount(account.first || account.open || invited() ? "signup" : "login", account.first);
     }
-    showInvite(account.invite);
+    showInvite(account.invite, account.open);
+    byId("delete-account").hidden = account.owner;
+    byId("drop").hidden = byId("attach").hidden = !account.can_add;
+    byId("file").disabled = !account.can_add;
+    byId("own-copy").hidden = account.can_add;
     byId("who").textContent = account.username;
     openApp();
   } catch {

@@ -1,16 +1,21 @@
 # Verity RAG
 
-Ask questions about your own PDFs and get short answers that name the page they came from. Everything runs on this computer: no paid services, and no internet once it is set up.
-
-**Open the app:** <https://sj-verity-rag.tail359869.ts.net>
-
-It runs on my own laptop, so the link works only while the laptop is on. New accounts need an invite link from me.
-
-## Demo video
+Ask questions about PDFs and get short answers that name the page they came from, with the evidence highlighted.
 
 [![Watch the demo video](docs/demo/preview.jpg)](https://github.com/shreyajram88-sys/Verity-RAG/raw/main/docs/demo/verity-demo.mp4)
 
-[Watch the demo](https://github.com/shreyajram88-sys/Verity-RAG/raw/main/docs/demo/verity-demo.mp4) (5 minutes, with voice; it downloads as a 7 MB file): creating an account, logging in, asking questions, and what to do when something goes wrong. The accounts and passwords in it are made up.
+**[▶ Watch the demo video](https://github.com/shreyajram88-sys/Verity-RAG/raw/main/docs/demo/verity-demo.mp4)** (5 minutes, with voice; it downloads as a 7 MB file)
+
+**[Open the app](https://sj-verity-rag.tail359869.ts.net)**: <https://sj-verity-rag.tail359869.ts.net>
+
+Create a free account and ask about the four PDFs already there: the Infosys annual report, SIPRI military spending, the Stanford AI Index and an Elon Musk interview. **Install app** at the top of the page adds it to your phone or computer.
+
+- It runs on my own laptop, so the link works only while the laptop is on.
+- Please don't type anything private: chats are stored on that laptop. The [privacy note](https://sj-verity-rag.tail359869.ts.net/static/privacy.html) says what is saved, and you can delete your account at any time.
+- Visitors can't add PDFs. To use your own, [set up your own copy](#setting-up-from-scratch); your files then stay on your computer.
+- The video was made before sign-up was opened to everyone. It still shows an invite link and visitors adding PDFs; neither applies now.
+
+Everything runs on one computer: no paid services, and no internet once it is set up.
 
 ## Everyday use
 
@@ -53,7 +58,11 @@ Verity stays on this computer; a free program, [Tailscale](https://tailscale.com
    PUBLIC_URL=https://laptop.name.ts.net
    ```
 
-5. In Verity, choose **Copy invite link** and send it to people you trust. They need it to create an account; **New invite link** ends the old one.
+5. In Verity, choose who can create an account:
+   - **Open sign-ups** lets anyone with the address join. **Close sign-ups** stops new accounts; people who already have one keep it.
+   - While sign-ups are closed, **Copy invite link** lets in only the people you send it to. **New invite link** ends the old one.
+
+With a public link, only the first account can add PDFs. Visitors can ask one question at a time and 20 an hour (`VISITOR_QUESTIONS_PER_HOUR` in `.env`). One address can make 3 accounts an hour, and 50 can be made in a day in all.
 
 The link works only while this computer is on, awake and running Verity. Verity keeps it from sleeping, but closing the lid still stops it. To turn the link off:
 

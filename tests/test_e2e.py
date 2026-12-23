@@ -318,6 +318,45 @@ def test_the_first_account_is_given_an_invite_link(page, site):
     assert link.get_attribute("data-link") != before
 
 
+@pytest.mark.parametrize("site", ["https://laptop.example.ts.net"], indirect=True)
+def test_a_visitor_signs_up_asks_and_deletes_the_account(page, site):
+    page.goto(site.url)
+    add(page, "report.pdf", pdf_bytes())
+    expect(row(page, "report.pdf")).to_contain_text("Ready", timeout=15000)
+    page.get_by_role("button", name="Open sign-ups").click()
+    expect(page.get_by_role("button", name="Close sign-ups")).to_be_visible()
+    expect(page.locator("#copy-invite")).to_be_hidden()  # not needed while anyone can join
+    expect(page.locator("#delete-account")).to_be_hidden()
+
+    page.context.clear_cookies()
+    # Marked as coming through the tunnel, as real visitors are.
+    page.set_extra_http_headers({"x-forwarded-for": "203.0.113.9"})
+    page.goto(site.url)
+    expect(page.get_by_role("heading", name="Create your account")).to_be_visible()
+    expect(page.get_by_role("link", name="Privacy")).to_be_visible()
+    fill(page, username="Ravi", fresh=PASSWORD, again=PASSWORD)
+    with page.expect_response("**/account") as made:
+        page.get_by_role("button", name="Create account").click()
+    assert "secure" in made.value.all_headers()["set-cookie"].lower()
+    # Edge drops a secure cookie on plain http, so it is put back by hand.
+    value = made.value.all_headers()["set-cookie"].split("verity_session=")[1].split(";")[0]
+    page.context.add_cookies([{"name": "verity_session", "value": value, "url": site.url}])
+    page.get_by_role("button", name="I've saved it").click()
+    expect(page.locator("#who")).to_have_text("Ravi")
+    expect(page.locator("#drop")).to_be_hidden()
+    expect(page.locator("#attach")).to_be_hidden()
+    expect(page.locator("#own-copy")).to_be_visible()
+    expect(page.locator("#sign-ups")).to_be_hidden()
+
+    page.get_by_role("button", name="Delete my account").click()
+    fill(page, current="a wrong guess")
+    page.locator("#account-submit").click()
+    expect(page.locator("#account-error")).to_contain_text("isn't right")
+    fill(page, current=PASSWORD)
+    page.locator("#account-submit").click()
+    expect(page.get_by_role("heading", name="Create your account")).to_be_visible()
+
+
 def test_an_invite_link_opens_the_sign_up_screen(page, site):
     page.context.clear_cookies()
     page.goto(site.url + "/#invite=ABCD")

@@ -178,7 +178,8 @@ def test_everything_private_needs_a_login(world):
                          ("DELETE", "/documents/x"), ("GET", "/documents/x/file"),
                          ("GET", "/documents/x/pages/1.png"), ("GET", "/documents/x/pages/1/evidence"),
                          ("GET", "/chats"), ("GET", "/chats/1"), ("DELETE", "/chats"),
-                         ("DELETE", "/chats/1"), ("POST", "/chat"), ("POST", "/account/password")):
+                         ("DELETE", "/chats/1"), ("POST", "/chat"), ("POST", "/account/password"),
+                         ("POST", "/account/delete"), ("POST", "/account/sign-ups")):
         assert asha.request(method, path).status_code == 401, (method, path)
     # New routes are private unless listed, so a forgotten one cannot leak.
     assert asha.get("/something-new").status_code == 401
@@ -188,12 +189,14 @@ def test_everything_private_needs_a_login(world):
 
 def test_signing_up_logs_in_with_a_protected_cookie(world):
     asha, _ = world
-    assert asha.get("/account").json() == {"username": None, "first": True, "invite": None}
+    assert asha.get("/account").json() == {"username": None, "first": True, "invite": None,
+                                           "owner": False, "open": False, "can_add": False}
     made = join(asha, "Asha")
     cookie = made.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie and "path=/" in cookie
     assert len(made.json()["recovery_code"]) >= 19
-    assert asha.get("/account").json() == {"username": "Asha", "first": False, "invite": None}
+    assert asha.get("/account").json() == {"username": "Asha", "first": False, "invite": None,
+                                           "owner": True, "open": False, "can_add": True}
     listed = asha.get("/documents")
     assert listed.status_code == 200 and listed.headers["cache-control"] == "no-store"
 

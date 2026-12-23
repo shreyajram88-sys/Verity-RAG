@@ -376,3 +376,14 @@ Known faults:
 
 - The login, sign-up and forgot-password forms say that the username is not an email. Typing an email gives a clear message at once, without using up a login try.
 - 509 tests pass.
+
+## Open sign-up (23 December 2026)
+
+- The owner can open or close sign-ups. Open: anyone with the public link can create an account. Closed (the default): they need the invite link.
+- With a public link, only the first account can add PDFs, so other people's files are never stored here. A visitor's upload is refused before it is read.
+- Limits through the link: 3 new accounts an hour from one address, 50 a day in all; for each visitor one question at a time and 20 an hour; 30 password tries a minute from one address. Address counts are kept in memory only and restart with the app.
+- Requests other than PDFs are limited to 64 KB.
+- **Delete my account** removes the account, its chats and any PDFs nobody else has. The first account cannot be deleted, because the next one would become the owner.
+- `frontend/privacy.html` says what is saved and who can see it. Visitors are no longer told which folder holds the data.
+- The answering code is unchanged.
+- The demo video still shows the older invite-only sign-up and a visitor adding a PDF.

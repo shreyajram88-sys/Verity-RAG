@@ -45,6 +45,7 @@ from src.config import LOCAL_HOSTS, PROJECT_ROOT, Settings, get_settings
 log = logging.getLogger("verity.api")
 CHAT_TIMEOUT = 240
 _CHUNK = 1024 * 1024
+MAX_BODY = 64 * 1024  # of any request that is not a PDF
 FRONTEND = PROJECT_ROOT / "frontend"
 # Files that make the page installable. They must be at the root: a service worker only
 # covers the folder it is served from. Types are given because Windows can change them.
@@ -88,6 +89,14 @@ class SignUp(Login):
 class NewPassword(BaseModel):
     current: Secret
     new: Secret
+
+
+class Password(BaseModel):
+    password: Secret
+
+
+class SignUps(BaseModel):
+    open: bool
 
 
 class Recovery(Login):
@@ -304,6 +313,7 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         state = app.state
         state.engine, state.worker, state.chats = Engine(answerer_factory), None, 0
         state.changing = asyncio.Lock()  # one PDF is added or deleted at a time
+        state.waiting, state.asked = {}, {}  # by account: since when, and the last hour's
         store.requeue_interrupted("indexing", "parsed")
         # Documents indexed from the command line also belong in the list.
         for document in await state.engine.run(lambda a: a.index.documents()):
@@ -340,10 +350,25 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         open_to_all = path in _PUBLIC or path.startswith("/static/")
         if user is None and not open_to_all:
             return JSONResponse({"detail": "please log in"}, 401)
+        # Refused here, before the file is read.
+        if path == "/documents" and request.method == "POST" and not may_add(user):
+            return JSONResponse({"detail": "only the owner can add PDFs here. To use your own, "
+                                           "set up Verity on your own computer"}, 403)
         response = await call_next(request)
         if not open_to_all or path.startswith("/account"):
             response.headers["Cache-Control"] = "no-store"  # nothing private stays in the browser
         return response
+
+    @app.middleware("http")
+    async def small_requests_only(request: Request, call_next):
+        """Only a PDF may be large. Anyone can send a request, so the size is checked first."""
+        if request.method in ("POST", "PUT", "PATCH") and request.url.path != "/documents":
+            length = request.headers.get("content-length")
+            if length is None and "transfer-encoding" in request.headers:
+                return JSONResponse({"detail": "the size of the request is missing"}, 411)
+            if length and (not length.isdecimal() or int(length) > MAX_BODY):
+                return JSONResponse({"detail": "the request is too large"}, 413)
+        return await call_next(request)
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
@@ -418,7 +443,11 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
     def account(request: Request):
         user = request.state.user
         return {"username": user.name if user else None, "first": accounts.first() is None,
-                "invite": invite_link() if user and public_host and is_first(user) else None}
+                "invite": invite_link() if user and public_host and is_first(user) else None,
+                "owner": bool(user) and is_first(user), "can_add": bool(user) and may_add(user),
+                # For the owner's button, and so that visitors see the sign-up form first.
+                "open": accounts.is_open() and (from_outside(request) if user is None
+                                                else is_first(user))}
 
     def invite_link(renew: bool = False) -> str:
         return f"{settings.public_url}/#invite={accounts.invite(renew)}"
@@ -429,16 +458,24 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
             raise HTTPException(403, "only the first account can make invite links")
         return {"invite": invite_link(renew=True)}
 
+    @app.post("/account/sign-ups")
+    def open_or_close_sign_ups(body: SignUps, request: Request):
+        if not public_host or not is_first(request.state.user):
+            raise HTTPException(403, "only the first account can open or close sign-ups")
+        accounts.set_open(body.open)
+        return {"open": body.open}
+
     def may_sign_up(request: Request, invite: str) -> None:
-        """Strangers can find a public link, so new accounts from outside need an invite."""
+        """From outside, the owner decides: open to anyone, or only with the invite link."""
         if not from_outside(request):
             return
         if accounts.first() is None:
             raise AccountError("The first account has to be created on the computer Verity "
                                "runs on.", 403)
-        if not hmac.compare_digest(invite.encode(), accounts.invite().encode()):
-            raise AccountError("Please open the invite link you were sent to create an account.",
-                               403)
+        if not accounts.is_open() and not hmac.compare_digest(
+                invite.encode(), accounts.invite().encode()):
+            raise AccountError("New accounts are closed right now. If you were sent an invite "
+                               "link, please open it to create one.", 403)
 
     def address(request: Request) -> str:
         return request.client.host if request.client else ""
@@ -447,7 +484,8 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
     @app.post("/account", status_code=201)
     def sign_up(body: SignUp, request: Request):
         may_sign_up(request, body.invite)
-        user, code = accounts.sign_up(body.username, body.password)
+        user, code = accounts.sign_up(body.username, body.password,
+                                      address(request) if from_outside(request) else "")
         settle_older_data()
         return logged_in(request, user, {"recovery_code": code}, 201)
 
@@ -468,6 +506,28 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         accounts.change_password(request.state.user, body.current, body.new, address(request))
         return logged_in(request, request.state.user, {})
 
+    @app.post("/account/delete", status_code=204)
+    async def delete_account(body: Password, request: Request):
+        """The account, its chats and the PDFs nobody else has."""
+        user, state = request.state.user, request.app.state
+        if is_first(user):  # the next account would take over the shared PDFs
+            raise HTTPException(403, "the first account looks after Verity, so it can't be deleted")
+        await asyncio.to_thread(accounts.check, user, body.password, address(request))
+        async with state.changing:
+            mine = library.added_by(user.id)
+            if is_waiting(user) or any(
+                    (job := store.get(i)) and job.status in ("parsing", "indexing") for i in mine):
+                raise HTTPException(409, "Verity is still working for you. Please try again in "
+                                         "a minute.")
+            accounts.delete(user)  # first, so nothing new can be added
+            all_history.of(user.id).delete()
+            state.asked.pop(user.id, None)
+            for document_id in mine:
+                await give_up(document_id, [user.id])
+        response = Response(status_code=204)
+        response.delete_cookie(COOKIE, httponly=True, samesite="strict", path="/")
+        return response
+
     @app.post("/account/recover")
     def recover(body: Recovery, request: Request):
         user, code = accounts.recover(body.username, body.code, body.password,
@@ -476,6 +536,27 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
 
     def is_first(user: User) -> bool:
         return accounts.first() == user
+
+    def may_add(user: User) -> bool:
+        """With a public link, only the owner: other people's files should not be kept here."""
+        return not public_host or is_first(user)
+
+    def is_waiting(user: User) -> bool:
+        since = app.state.waiting.get(user.id)
+        return since is not None and time.monotonic() - since < CHAT_TIMEOUT
+
+    def take_turn(user: User) -> None:
+        """One question at a time, and so many an hour, so one visitor can't hold up the rest."""
+        now, limit = time.monotonic(), settings.visitor_questions_per_hour
+        asked = [t for t in app.state.asked.get(user.id, []) if now - t < 3600]
+        if is_waiting(user):
+            raise HTTPException(429, "please wait for your last answer first")
+        if len(asked) >= limit:
+            minutes = int((3600 - now + asked[0]) // 60) + 1
+            raise HTTPException(429, f"you can ask {limit} questions an hour. Please try again "
+                                     f"in {minutes} minute{'s' if minutes > 1 else ''}")
+        app.state.asked[user.id] = [*asked, now]
+        app.state.waiting[user.id] = now
 
     def known(user: User, document_id: str):
         """The PDF, if this person can see it. Other people's look as if they did not exist."""
@@ -508,7 +589,8 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                  "vector_store": f"Qdrant ({settings.qdrant_mode})",
                  "worker_running": worker is not None and worker.poll() is None}
         if user := request.state.user:
-            found |= {"storage": str(settings.data_dir), "documents_ready": len(ready_for(user)),
+            where = str(settings.data_dir) if may_add(user) else "The owner's computer"
+            found |= {"storage": where, "documents_ready": len(ready_for(user)),
                       "queued": store.waiting()}
         return found
 
@@ -556,19 +638,21 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
             if not describe(user, job)["can_delete"]:
                 raise HTTPException(403, "this PDF is shared with everyone, so it can't be deleted")
             owners = [user.id, EVERYONE] if is_first(user) else [user.id]
-            if set(library.owners(document_id)) - set(owners):  # someone else still has it
-                for owner in owners:
-                    library.remove(owner, document_id)
-                return
-            if job.status in ("parsing", "indexing"):
+            if job.status in ("parsing", "indexing") and not (
+                    set(library.owners(document_id)) - set(owners)):
                 raise HTTPException(409, "the document is being processed; delete it afterwards")
-            await request.app.state.engine.run(lambda a: a.index.delete(document_id))
+            await give_up(document_id, owners)
+
+    async def give_up(document_id: str, owners: list[int]) -> None:
+        """Take a PDF from these owners, and delete it when nobody else has it."""
+        if not set(library.owners(document_id)) - set(owners):
+            await app.state.engine.run(lambda a: a.index.delete(document_id))
             store.delete(document_id)
-            for owner in owners:  # last, so it is never without an owner
-                library.remove(owner, document_id)
             (settings.uploads_dir / f"{document_id}.pdf").unlink(missing_ok=True)
             for extracted in settings.processed_dir.glob(f"{document_id}-v*"):
                 shutil.rmtree(extracted)  # the document's text and figure images
+        for owner in owners:  # last, so it is never without an owner
+            library.remove(owner, document_id)
 
     @contextmanager
     def opened_page(user: User, document_id: str, number: int):
@@ -634,6 +718,8 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         state, user = request.app.state, request.state.user
         if state.chats >= settings.max_chat_queue:
             raise HTTPException(429, "too many questions are waiting; try again shortly")
+        if not may_add(user):  # a visitor
+            take_turn(user)
         state.chats += 1
         identity, asked = request.state.id, time.perf_counter()
 
@@ -685,6 +771,7 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
                     "message": f"something went wrong (reference {identity}, in the log)"})
             finally:
                 state.chats -= 1
+                state.waiting.pop(user.id, None)
 
         return StreamingResponse(stream(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache"})

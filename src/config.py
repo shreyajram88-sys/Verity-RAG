@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     max_pages: int = Field(default=1000, ge=1)
     max_queued: int = Field(default=5, ge=1)
     max_chat_queue: int = Field(default=20, ge=1)
+    # For everyone but the first account, when there is a public link.
+    visitor_questions_per_hour: int = Field(default=20, ge=1)
 
     data_dir: Path = Path("C:/verity-data")
     uploads_dir: Path | None = None

@@ -42,6 +42,10 @@ class Library:
         return bool(self._run("SELECT 1 FROM library WHERE user_id = ? AND document_id = ?",
                               (user_id, document_id)))
 
+    def added_by(self, user_id: int) -> list[str]:
+        return [document_id for (document_id,) in self._run(
+            "SELECT document_id FROM library WHERE user_id = ?", (user_id,))]
+
     def owners(self, document_id: str) -> list[int]:
         return [user_id for (user_id,) in self._run(
             "SELECT user_id FROM library WHERE document_id = ?", (document_id,))]

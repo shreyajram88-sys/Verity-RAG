@@ -30,7 +30,7 @@
           <small id="username-note"></small></label>
         <label data-for="recover">Recovery code
           <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX"></label>
-        <label data-for="change">Current password
+        <label data-for="change delete">Current password
           <input name="current" type="password" autocomplete="current-password" maxlength="128"></label>
         <label data-for="login">Password
           <input name="password" type="password" autocomplete="current-password" maxlength="128"></label>
@@ -53,7 +53,7 @@
         <button type="button" class="link" data-mode="recover">Forgot password?</button>
         <button type="button" class="link" data-mode="cancel">Cancel</button>
       </p>
-      <p id="cookie-note" class="hint">Verity uses one essential cookie, to keep you logged in. There are no tracking or advertising cookies.</p>
+      <p id="cookie-note" class="hint">Verity uses one essential cookie, to keep you logged in. There are no tracking or advertising cookies. <a class="link" href="/static/privacy.html">Privacy</a></p>
     </div>
   </main>
 
@@ -75,6 +75,7 @@
         <span><strong>Add PDF document</strong><small>Drop file or click to browse</small></span>
       </label>
       <input id="file" type="file" accept="application/pdf" class="hidden-input">
+      <p id="own-copy" class="hint" hidden>Ask about the PDFs below. To use your own, <a class="link" href="/static/privacy.html#own-pdfs" target="_blank" rel="noopener">set up your own copy</a>.</p>
       <p id="upload-message" role="status"></p>
 
       <h2 id="documents-heading">Documents</h2>
@@ -87,8 +88,11 @@
       <div class="account">
         <span>Logged in as <strong id="who"></strong></span>
         <button id="change-password" type="button" class="link">Change password</button>
+        <button id="sign-ups" type="button" class="link" hidden></button>
         <button id="copy-invite" type="button" class="link" hidden>Copy invite link</button>
         <button id="new-invite" type="button" class="link" hidden>New invite link</button>
+        <a class="link" href="/static/privacy.html" target="_blank" rel="noopener">Privacy</a>
+        <button id="delete-account" type="button" class="link" hidden>Delete my account</button>
         <button id="log-out" type="button" class="link">Log out</button>
       </div>
 

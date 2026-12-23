@@ -19,6 +19,8 @@ from pathlib import Path
 MIN_PASSWORD, MAX_PASSWORD = 10, 128
 MAX_FAILURES, WAIT_SECONDS = 5, 60  # tries from one address
 MAX_ANYWHERE = 50  # tries on one account from all addresses together
+MAX_FROM_ADDRESS = 30  # tries from one address on all accounts together
+SIGN_UPS_AN_HOUR, SIGN_UPS_A_DAY = 3, 50  # through the link: from one address, and from all
 SESSION_SECONDS = 30 * 86400
 _NAME = re.compile(r"[A-Za-z0-9_.-]{3,30}")
 _COST = (2**15, 8, 3)  # scrypt n, r, p: about 0.2 s and 32 MB for each check
@@ -31,6 +33,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS invites (code TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sign_ups (open INTEGER NOT NULL);
 """
 
 
@@ -100,6 +103,7 @@ class Accounts:
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self.clock = time.time
         self._failures: dict[tuple[str, str], list[float]] = {}
+        self._made: dict[str, list[float]] = {}  # sign-ups by address, never written to disk
         self._lock = threading.Lock()
         with self._open() as db, db:
             db.executescript(_SCHEMA)
@@ -122,7 +126,10 @@ class Accounts:
                               if (recent := [t for t in tries if now - t < WAIT_SECONDS])}
             here = self._failures.setdefault((name, address), [])
             anywhere = sum(len(tries) for (who, _), tries in self._failures.items() if who == name)
-            if len(here) >= MAX_FAILURES or anywhere >= MAX_ANYWHERE:
+            from_here = sum(len(tries) for (_, at), tries in self._failures.items()
+                            if at == address)
+            if (len(here) >= MAX_FAILURES or anywhere >= MAX_ANYWHERE
+                    or address and from_here >= MAX_FROM_ADDRESS):
                 raise AccountError("Too many tries. Please wait a minute and try again.", 429)
             here.append(now)
 
@@ -142,13 +149,41 @@ class Accounts:
         found = self._run("SELECT id, name FROM users ORDER BY id LIMIT 1")
         return User(*found[0]) if found else None
 
-    def sign_up(self, name: str, password: str) -> tuple[User, str]:
-        """Returns the account and its recovery code, which cannot be shown again."""
+    def is_open(self) -> bool:
+        """Whether anyone with the link may sign up, without an invite."""
+        return self._run("SELECT open FROM sign_ups") == [(1,)]
+
+    def set_open(self, allowed: bool) -> None:
+        with self._open() as db, db:
+            db.execute("DELETE FROM sign_ups")
+            db.execute("INSERT INTO sign_ups VALUES (?)", (int(allowed),))
+
+    def _count_sign_up(self, address: str) -> None:
+        now = self.clock()
+        [(today,)] = self._run("SELECT COUNT(*) FROM users WHERE created > ?", (now - 86400,))
+        with self._lock:
+            self._made = {where: recent for where, times in self._made.items()
+                          if (recent := [t for t in times if now - t < 3600])}
+            here = self._made.setdefault(address, [])
+            if len(here) >= SIGN_UPS_AN_HOUR or today >= SIGN_UPS_A_DAY:
+                raise AccountError("Many new accounts were made just now. Please try again "
+                                   "later.", 429)
+            here.append(now)
+
+    def sign_up(self, name: str, password: str, address: str = "") -> tuple[User, str]:
+        """Returns the account and its recovery code, which cannot be shown again.
+
+        An address means it comes through the public link, where sign-ups are limited.
+        """
         name = name.strip()
         if not _NAME.fullmatch(name):
             raise AccountError("Please use a username of 3 to 30 letters, numbers, dots, dashes "
                                "or underscores.")
         _check_password(name, password)
+        if address:
+            if self._find(name)[0]:
+                raise AccountError("That username is taken. Please choose another.")
+            self._count_sign_up(address)
         code = _new_code()
         try:
             [(user_id,)] = self._run(
@@ -174,10 +209,7 @@ class Accounts:
 
     def change_password(self, user: User, current: str, new: str, address: str = "") -> None:
         """Every login of this account ends, including the one asking."""
-        self._attempt(user.name, address)
-        if not _matches(current, self._find(user.name)[1]):
-            raise AccountError("Your current password isn't right.")
-        self._succeeded(user.name, address)
+        self.check(user, current, address)
         _check_password(user.name, new)
         self._set_password(user, new)
 
@@ -190,6 +222,18 @@ class Accounts:
             raise AccountError("That username and recovery code don't match.")
         self._succeeded(name, address)
         return user, self.reset(user, new)
+
+    def check(self, user: User, password: str, address: str = "") -> None:
+        """Ask for the password again before something that cannot be undone."""
+        self._attempt(user.name, address)
+        if not _matches(password, self._find(user.name)[1]):
+            raise AccountError("Your current password isn't right.")
+        self._succeeded(user.name, address)
+
+    def delete(self, user: User) -> None:
+        with self._open() as db, db:
+            db.execute("DELETE FROM sessions WHERE user_id = ?", (user.id,))
+            db.execute("DELETE FROM users WHERE id = ?", (user.id,))
 
     def reset(self, user: User, new: str) -> str:
         _check_password(user.name, new)

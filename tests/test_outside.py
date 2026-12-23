@@ -69,7 +69,7 @@ def test_new_people_need_the_invite_link(places):
     assert made.status_code == 201 and "secure" in made.headers["set-cookie"].lower()
     assert outside.get("/account").json()["invite"] is None  # only the owner hands them out
     assert outside.post("/account/invite").status_code == 403
-    assert upload(outside, pdf_bytes()).status_code == 202
+    assert upload(outside, pdf_bytes()).status_code == 403  # only the owner adds PDFs
     assert dict(ask_for(outside, "what?"))["done"] == {}
 
 

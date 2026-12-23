@@ -57,6 +57,14 @@ aside h2 { padding: 18px 18px 8px; font-size: 12.5px; letter-spacing: .06em; tex
 .account span { flex: 1 1 100%; overflow-wrap: anywhere; }
 .link { padding: 0; border: 0; background: none; color: var(--teal-bright); font-size: 12.5px; }
 .link:hover { text-decoration: underline; }
+a.link { text-decoration: none; }
+.reading { max-width: 660px; margin: 0 auto; padding: 32px 22px 60px; background: var(--panel); min-height: 100%; }
+.reading h2 { margin: 26px 0 6px; font-size: 16px; }
+.reading h1 { margin-bottom: 14px; }
+.reading ul { margin: 0; padding-left: 20px; }
+.reading li { margin-bottom: 6px; }
+.reading > p:last-child { margin-top: 28px; }
+.reading a { color: var(--teal-bright); }
 #context { display: flex; gap: 10px; justify-content: space-between; align-items: center;
   margin: 8px 18px 0; padding: 6px 12px; border: 1px solid #2c5868; border-radius: 8px; font-size: 12.5px; }
 #context.bad { border-color: #6b3b38; color: var(--bad); }
