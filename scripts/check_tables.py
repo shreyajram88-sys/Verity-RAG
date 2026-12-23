@@ -5,6 +5,7 @@ Run after ingesting the report:
 A figure counts only if page, row, column, value and unit all match.
 """
 
+import hashlib
 import json
 import sys
 
@@ -30,9 +31,13 @@ def matches(expected: dict, cell: dict) -> bool:
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
-    runs = sorted(get_settings().processed_dir.glob("*/cells.jsonl"), key=lambda p: p.stat().st_mtime)
+    settings = get_settings()
+    report = settings.sample_documents_dir / "infosys_annual_report.pdf"  # the one read by hand
+    name = hashlib.sha256(report.read_bytes()).hexdigest()[:16]
+    runs = sorted(settings.processed_dir.glob(f"{name}-v*/cells.jsonl"),
+                  key=lambda p: p.stat().st_mtime)
     if not runs:
-        print("No ingested document found.")
+        print("The Infosys report has not been ingested.")
         return 1
     cells, sample = read(runs[-1]), read(SAMPLE)
     misses = [e for e in sample if not any(matches(e, c) for c in cells)]

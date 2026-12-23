@@ -18,12 +18,13 @@ import pymupdf
 
 from src.config import get_settings
 from src.ingestion.chunking import pack
-from src.ingestion.tables import extract_cells, table_chunks
-from src.ingestion.text import MONEY, clean, find_unit, tidy
+from src.ingestion.tables import (extract_cells, percentages_above, period_of, settle_header,
+                                  table_chunks)
+from src.ingestion.text import CAPTION, MONEY, caption_unit, clean, find_unit, tidy
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = 9
+PIPELINE_VERSION = 10
 MAX_TOKENS = 480  # the embedding model reads 512
 MAX_BYTES = 100 * 1024 * 1024
 MIN_COVERAGE = 0.6  # below this share of page words, keep the raw text layer too
@@ -121,6 +122,42 @@ def _run_on_unit(pdf: pymupdf.Document, index: int, header: list[str]) -> str | 
     return None
 
 
+def _continued_unit(pdf: pymupdf.Document, index: int, header: list[str]) -> str | None:
+    """The caption printed above a table that began on an earlier page, such as "(In %)"."""
+    name = next((text for text in header[:3] if " " in text and len(text) > 8), None)
+    if not name:
+        return None
+    for previous in range(index - 1, max(index - 11, -1), -1):
+        text = clean(pdf[previous].get_text())
+        at = text.rfind(name)
+        if at < 0:
+            return None
+        captions = [m for m in CAPTION.finditer(text, 0, at) if find_unit(m[0])]
+        if captions and at - captions[-1].end() < 60:
+            return find_unit(captions[-1][0])
+    return None
+
+
+def printed_caption(page: pymupdf.Page, table: pymupdf.Rect) -> str | None:
+    """The unit printed just above a table, such as "(In %)", which the reader can miss."""
+    if page.rotation:
+        return None  # table boxes and text lines use different coordinates
+    found = []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            left, top, right, bottom = line["bbox"]
+            middle = (top + bottom) / 2
+            if table.y0 - 24 < middle < table.y0 + 2 and table.x0 < (left + right) / 2 < table.x1 + 10:
+                if unit := caption_unit(clean("".join(span["text"] for span in line["spans"]))):
+                    found.append((middle, unit))
+    return max(found)[1] if found else None
+
+
+def introduced(sentence: str) -> bool:
+    """Whether the text before a table announces it, so it is not the rest of an earlier one."""
+    return sentence.rstrip().endswith(":")
+
+
 def _page_title(page: pymupdf.Page) -> str | None:
     """The page's heading in display type, e.g. "Consolidated Balance Sheet"."""
     spans = [span for block in page.get_text("dict")["blocks"]
@@ -211,7 +248,10 @@ def _row_styles(table, page: pymupdf.Page, rows: int) -> list[tuple[int, int] | 
 def _grid(table) -> tuple[list[str], list[list[str]]]:
     """Column headers (joined across header rows) and body rows."""
     grid = table.data.grid
-    head = 0
+    # A title spread across the whole table may not be marked as part of the heading.
+    titled = (len(grid) > 2 and len(grid[0]) > 2 and len({cell.text for cell in grid[0]}) == 1
+              and not grid[0][0].column_header and any(cell.column_header for cell in grid[1]))
+    head = 1 if titled else 0
     while head < len(grid) and any(cell.column_header for cell in grid[head]):
         head += 1
     head = head or 1
@@ -230,7 +270,7 @@ def _items_by_page(document) -> dict[int, list]:
 
 def _build_page(info: dict, items: list, document, page: pymupdf.Page, context: tuple,
                 document_id: str, folder: Path) -> dict:
-    from docling_core.types.doc import PictureItem, TableItem
+    from docling_core.types.doc import DocItemLabel, PictureItem, TableItem
 
     section, basis = context
     number, count = info["page"], _token_counter()
@@ -239,7 +279,9 @@ def _build_page(info: dict, items: list, document, page: pymupdf.Page, context: 
     label = " | ".join(dict.fromkeys(filter(None, [basis and basis.title(), section, title])))
     page_unit = _page_unit(page.parent, page.number)
     chunks, cells, figures, warnings, texts, seen = [], [], [], [], [], []
-    nearest_unit = None
+    tables = 0
+    nearest_unit = caption = None
+    above = ""  # the sentence just before a table
 
     def add(kind: str, text: str, unit: str | None = None) -> None:
         chunks.append({
@@ -261,13 +303,25 @@ def _build_page(info: dict, items: list, document, page: pymupdf.Page, context: 
             if not rows:
                 continue
             flush()
+            styles = _row_styles(item, page, len(rows))
+            header, rows, styles, table_unit = settle_header(header, rows, styles)
+            period = period_of(above, header, rows)
             unit = find_unit(" ".join(header))
-            unit = (unit if unit in MONEY else
-                    nearest_unit or page_unit or _run_on_unit(page.parent, page.number, header))
+            box = item.prov[0].bbox.to_top_left_origin(page.rect.height)
+            above_table = printed_caption(page, pymupdf.Rect(box.l, box.t, box.r, box.b))
+            continues = not tables and not introduced(above)
+            unit = (table_unit or (unit if unit in MONEY else None) or caption or above_table
+                    or percentages_above(above, header, rows) or nearest_unit
+                    or (_continued_unit(page.parent, page.number, header) if continues else None)
+                    or page_unit
+                    or (None if introduced(above)
+                        else _run_on_unit(page.parent, page.number, header)))
+            tables, caption, above = tables + 1, None, ""
             table_id = f"p{number}-t{len(seen) + 1}"
             seen.append(" ".join(header + [value for row in rows for value in row]))
-            styles = _row_styles(item, page, len(rows))
-            for cell in extract_cells(header, rows, unit, styles):
+            # A list of contents gives page numbers, not figures.
+            listed = item.label == DocItemLabel.DOCUMENT_INDEX
+            for cell in () if listed else extract_cells(header, rows, unit, styles, period):
                 record = asdict(cell) | {
                     "document_id": document_id, "page": number, "table_id": table_id,
                     "printed_page": info["printed_page"], "basis": basis}
@@ -275,7 +329,7 @@ def _build_page(info: dict, items: list, document, page: pymupdf.Page, context: 
                 cells.append(record)
             heading = " | ".join(filter(None, [label, unit and f"In {unit}"]))
             for chunk in table_chunks(header, rows, heading or f"Page {number}",
-                                      MAX_TOKENS, count, styles):
+                                      MAX_TOKENS, count, styles, period):
                 add("table", chunk, unit)
         elif isinstance(item, PictureItem):
             box = item.prov[0].bbox.to_top_left_origin(page.rect.height)
@@ -294,6 +348,10 @@ def _build_page(info: dict, items: list, document, page: pymupdf.Page, context: 
                 continue
             found = find_unit(text)
             nearest_unit = found if found in MONEY else nearest_unit
+            if alone := caption_unit(text):
+                caption = alone
+            else:
+                caption, above = None, text
             seen.append(text)
             texts.append(text)
     flush()

@@ -6,7 +6,7 @@
 - Added since: installable app, accounts, a public link with open sign-up, stricter checks on figures in answers, and a backup PDF reader.
 
 Known limits:
-- Tables scored 80% on a random sample in Phase 2, against a 90% target. Answers can also be wrong, so check the highlighted source.
+- Tables scored 90% (45 of 50) on figures from pages not looked at before, just reaching the 90% target; see "Table accuracy" at the end. Stanford tables have no fair score. Answers can also be wrong, so check the highlighted source.
 - The questions used to measure accuracy have not been reviewed by the owner.
 - Not tested: a physical phone, and several visitors at once through the public link.
 - The public link works only while the owner's computer is on and online.
@@ -400,3 +400,16 @@ Known faults:
 - Rotated pages use whole lines, so crowded tables on them may lose numbers.
 - Pages read this way are marked `backup_reader` in `pages.jsonl`. PDFs already added are not read again.
 - `test_library_imports[docling_parse.pdf_parser]` fails while the block lasts, on purpose: it reports the block.
+
+## Table accuracy (23 December 2026)
+
+A figure counts only if its value, row, column and unit all match the printed page.
+
+- Three random samples of 50 Infosys figures, each from pages not looked at before: 48, about 42, then 45 right. Rules were fixed between samples and frozen before each one. The third took what was left (12 pages, 12 of the 50 figures from one easy page), so 90% is only just reached and uncertain.
+- Stanford: 2 of 10 right on unseen pages. The main causes (units such as "in billions of USD" missing, years counted as figures) are fixed, but no unseen pages remain to score that fairly.
+- Fixed: "(In %)" captions the reader misses are read from the page; percentages and share counts no longer marked as crore; lost or joined column headings; notes under a row taken as headings; the last page's unit carried on to a new table; contents lists, director IDs and PIN codes counted as figures.
+- Still wrong at times: headings inside plan tables (RSUs and ESOPs), and crowded headings read by the backup reader.
+- Re-reading the stored PDFs with the backup reader lost answers (104 answered instead of 107, of 115), so their search text was kept and only their table figures were replaced. 93 figures that only the usual reader had found were kept too, including two whole tables. This was a one-off update; PDFs added from now on use the new rules (pipeline version 10).
+- 148 questions after the update: 107 of 115 answered, 84 of 94 figure questions right, 33 of 33 correctly declined, the same as before. Hand-read figures: 85 of 85.
+- `scripts.check_tables` now always checks the Infosys report, not the PDF processed last.
+- 614 tests pass; `test_library_imports[docling_parse.pdf_parser]` still fails while Windows blocks that file.

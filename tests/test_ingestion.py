@@ -83,15 +83,19 @@ def test_continued_statement_keeps_its_unit(tmp_path, marker, unit):
     assert units == {unit}
 
 
-@pytest.mark.parametrize("period, unit", [
-    ("As at March 31,", "crore"), ("Reserves and surplus", "crore"), ("Holdings", None)])
-def test_same_period_columns_on_the_next_page_keep_the_unit(tmp_path, period, unit):
-    """A statement can run on without repeating its unit or saying "(contd.)"."""
+@pytest.mark.parametrize("began, period, caption, unit", [
+    ("As at March 31,", "As at March 31,", "(In ` crore)", "crore"),
+    ("Reserves and surplus", "Reserves and surplus", "(In ` crore)", "crore"),
+    ("Holdings as at", "Holdings as at", "(In %)", "%"),  # the caption above the same headings
+    ("As at March 31,", "Holdings", "(In ` crore)", None)])
+def test_same_period_columns_on_the_next_page_keep_the_unit(tmp_path, began, period, caption, unit):
+    """A table can run on without repeating its unit or saying "(contd.)"."""
     doc = pymupdf.open()
-    for number, title in enumerate(["As at March 31, (In ` crore)", period]):
+    for number, title in enumerate([f"As at March 31, {caption}", period]):
         page = doc.new_page()
         page.insert_text((60, 60), title, fontsize=14)
-        for r, row in enumerate([("Particulars", f"{period} 2026", f"{period} 2025"),
+        heading = period if number else began
+        for r, row in enumerate([("Particulars", f"{heading} 2026", f"{heading} 2025"),
                                  (f"Line {number}", "52,322", "42,850"),
                                  (f"Other {number}", "10,348", "9,850")]):
             for c, value in enumerate(row):
