@@ -16,7 +16,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from scripts import backup, start
+from scripts import autostart, backup, start
 from src.agent.answer import Answer
 from src.agent.verify import Evidence, Sentence
 from src.api.__main__ import missing_models, stay_offline
@@ -280,3 +280,62 @@ def test_hugging_face_is_not_contacted_once_the_models_are_here(tmp_path, monkey
         (folder / "snapshots" / "abc" / "config.json").write_text("{}")
     assert stay_offline(settings) and os.environ["HF_HUB_OFFLINE"] == "1"
     monkeypatch.delenv("HF_HUB_OFFLINE")
+
+
+@pytest.fixture
+def started(monkeypatch):
+    """Records what starting would do, without doing it."""
+    done = []
+    monkeypatch.setattr(start, "serve", lambda: done.append("serve"))
+    monkeypatch.setattr(start, "missing_models", lambda settings: [])
+    monkeypatch.setattr(start, "already_running", lambda url: False)
+    monkeypatch.setattr(start.webbrowser, "open", lambda url: done.append("browser"))
+    monkeypatch.setattr(start, "_open_when_ready", lambda url: done.append("browser"))
+    monkeypatch.setattr(start.time, "sleep", lambda seconds: done.append("wait"))
+    return done
+
+
+def test_starting_at_login_does_not_open_the_browser(started, monkeypatch):
+    monkeypatch.setattr(start, "problem", lambda settings: None)
+    assert start.main(["--at-login"]) == 0 and started == ["serve"]
+
+
+def test_starting_at_login_waits_for_windows_to_be_ready(started, monkeypatch):
+    answers = iter(["Ollama is not running.", "Ollama is not running.", None])
+    monkeypatch.setattr(start, "problem", lambda settings: next(answers))
+    assert start.main(["--at-login"]) == 0 and started == ["wait", "wait", "serve"]
+
+
+def test_starting_at_login_gives_up_and_leaves_the_reason_on_screen(started, monkeypatch, capsys):
+    monkeypatch.setattr(start, "problem", lambda settings: "Ollama is not running.")
+    monkeypatch.setattr("builtins.input", lambda text="": started.append("read") or "")
+    assert start.main(["--at-login"]) == 1
+    assert "serve" not in started and started[-1] == "read"
+    assert "Ollama is not running." in capsys.readouterr().out
+
+
+def test_starting_by_hand_still_opens_the_browser_and_stops_at_once(started, monkeypatch):
+    monkeypatch.setattr(start, "problem", lambda settings: None)
+    assert start.main([]) == 0 and sorted(started) == ["browser", "serve"]
+    started.clear()
+    monkeypatch.setattr(start, "problem", lambda settings: "Ollama is not running.")
+    assert start.main([]) == 1 and started == []
+
+
+def test_starting_at_login_does_nothing_when_verity_is_already_running(started, monkeypatch):
+    monkeypatch.setattr(start, "already_running", lambda url: True)
+    assert start.main(["--at-login"]) == 0 and started == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+def test_starting_with_windows_can_be_turned_on_and_off(tmp_path):
+    folder = tmp_path / "it's a folder"
+    folder.mkdir()
+    (folder / "Other app.lnk").write_text("someone else's")
+    made = autostart.turn_on(folder)
+    assert made.name == "Verity RAG.lnk" and made.stat().st_size > 0
+    content = made.read_bytes()
+    assert "-m scripts.start --at-login".encode("utf-16-le") in content
+    assert autostart.turn_on(folder) == made  # a second time changes nothing
+    assert autostart.turn_off(folder) and not autostart.turn_off(folder)
+    assert [p.name for p in folder.iterdir()] == ["Other app.lnk"]

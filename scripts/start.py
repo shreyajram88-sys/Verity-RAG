@@ -2,13 +2,15 @@
 
     .\\.venv\\Scripts\\python.exe -m scripts.start
 
-Press Ctrl+C in this window to stop it.
+Press Ctrl+C in this window to stop it. `--at-login` is for starting with Windows: it waits
+for other programs to be ready and does not open the browser. scripts.autostart sets that up.
 """
 
 import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -88,23 +90,36 @@ def _open_when_ready(url: str) -> None:
         time.sleep(1)
 
 
-def main() -> int:
+def main(arguments: list[str]) -> int:
+    at_login = "--at-login" in arguments
     settings = get_settings()
     url = f"http://127.0.0.1:{settings.api_port}"
     if already_running(url):
         print(f"Verity RAG is already running at {url}")
-        webbrowser.open(url)
+        if not at_login:
+            webbrowser.open(url)
         return 0
-    if stop := problem(settings):
+    stop = problem(settings)
+    for _ in range(20 if at_login else 0):  # Windows may still be starting other programs
+        if stop is None:
+            break
+        time.sleep(15)
+        stop = problem(settings)
+    if stop:
         print(stop)
+        if at_login:
+            input("\nVerity did not start. Press Enter to close this window.")
         return 1
     if missing := missing_models(settings):
         print(f"First start: these models will be downloaded once ({', '.join(missing)}).")
     print("Starting Verity RAG. This takes about 20 seconds…")
-    threading.Thread(target=_open_when_ready, args=(url,), daemon=True).start()
+    if at_login:
+        print("Keep this window open: closing it stops Verity and the public link.")
+    else:
+        threading.Thread(target=_open_when_ready, args=(url,), daemon=True).start()
     serve()
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

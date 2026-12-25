@@ -24,6 +24,12 @@ Everything runs on one computer: no paid services, and no internet once it is se
 .\.venv\Scripts\python.exe -m scripts.start
 ```
 
+**Start it with Windows** (optional): this makes Verity start by itself, in a minimised window, whenever you log in. Closing that window stops it. Use `off` instead of `on` to undo it.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.autostart on
+```
+
 **Install it as an app** (optional): in Edge or Chrome on this computer, click **Install app** at the top of the page. It opens in its own window, but Verity still has to be started first with the command above.
 
 **Stop it** by pressing Ctrl+C in that window. The address is <http://127.0.0.1:8010>.

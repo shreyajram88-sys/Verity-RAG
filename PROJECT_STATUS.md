@@ -437,3 +437,8 @@ A figure counts only if its value, row, column and unit all match the printed pa
 - SIPRI report: 12 pages in 47 seconds, 338 of the 340 table figures the graphics card version gave with the same backup reader. Infosys: 6 to 9 seconds a page, so the whole report would take about 40 to 60 minutes (estimated, not run).
 - A new PDF was added through the page on a private copy: ready in 18 seconds, two questions right and one correctly declined.
 - The 9 PDF-reading tests that the block made fail pass when run with this version. This replaces the note above that new PDFs cannot be read.
+
+## Starting with Windows (25 December 2026)
+
+- `scripts.autostart on` adds a shortcut to the Startup folder; `off` removes it. It runs `scripts.start --at-login`: no browser, and up to five minutes of waiting for Ollama and other programs.
+- Checked by opening the shortcut: the app and the public link both answered. Not yet checked with a real restart of the laptop.
