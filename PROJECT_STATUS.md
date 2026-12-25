@@ -413,3 +413,13 @@ A figure counts only if its value, row, column and unit all match the printed pa
 - 148 questions after the update: 107 of 115 answered, 84 of 94 figure questions right, 33 of 33 correctly declined, the same as before. Hand-read figures: 85 of 85.
 - `scripts.check_tables` now always checks the Infosys report, not the PDF processed last.
 - 614 tests pass; `test_library_imports[docling_parse.pdf_parser]` still fails while Windows blocks that file.
+
+## Port 8010 and a backup search model (25 December 2026)
+
+- Verity now uses port 8010; another local project uses 8000. The public link is unchanged.
+- Smart App Control began blocking PyTorch's `torch_cuda.dll`, so Verity could not start. The file matches PyTorch's own fingerprint. Windows protection is untouched.
+- When PyTorch will not load, `BackupEncoder` in `src/retriever/encoders.py` runs the same model, `BAAI/bge-small-en-v1.5`, with ONNX Runtime on the CPU (`onnx/model.onnx`, 133 MB, from the model's own page). On 400 of the 2,525 stored passages its vectors matched PyTorch's (lowest similarity 0.9999999).
+- 148 questions with the backup: 106 of 115 answered (was 107), 84 of 94 figure questions right (the same), 33 of 33 correctly declined. The one no longer answered had been answered wrongly.
+- Starting takes about 40 seconds longer while the block lasts. PyTorch is tried again at each start.
+- New PDFs cannot be read without PyTorch. They are refused at once, with the reason.
+- While the block lasts, 9 PDF-reading tests fail, as do the tests in `test_environment.py` that load PyTorch.

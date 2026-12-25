@@ -131,7 +131,11 @@ def _file_facts(path: str) -> dict:
 
 @lru_cache(maxsize=1)
 def _device() -> str:
-    import torch  # slow the first time, so callers run this off the event loop
+    from src.retriever.encoders import torch_blocked  # slow, so callers run this off the event loop
+
+    if torch_blocked():
+        return "CPU"
+    import torch
 
     return "GPU + CPU" if torch.cuda.is_available() else "CPU"
 

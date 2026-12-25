@@ -21,6 +21,7 @@ from src.ingestion.chunking import pack
 from src.ingestion.tables import (extract_cells, percentages_above, period_of, settle_header,
                                   table_chunks)
 from src.ingestion.text import CAPTION, MONEY, caption_unit, clean, find_unit, tidy
+from src.retriever.encoders import torch_blocked
 
 log = logging.getLogger(__name__)
 
@@ -423,6 +424,10 @@ def ingest(path: Path, out_root: Path, batch_size: int = 10, max_pages: int = 10
            progress=None) -> IngestReport:
     path = Path(path)
     pdf = _open(path, max_pages)
+    if torch_blocked():  # every page would fail, after a long wait each
+        pdf.close()
+        raise IngestError("Windows is blocking a file Verity needs to read new PDFs. Please "
+                          "restart Verity later and add this PDF again")
     document_id = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
     folder = Path(out_root) / f"{document_id}-v{PIPELINE_VERSION}"
     (folder / "batches").mkdir(parents=True, exist_ok=True)

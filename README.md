@@ -128,7 +128,7 @@ To add every PDF in `data\sample_documents` at once, shared with every account, 
 | What you see | What to do |
 |---|---|
 | "Ollama is not running" | Open Ollama from the Start menu and start the app again. |
-| "An Application Control policy has blocked this file" | Windows Smart App Control could not confirm a file. Wait a minute and try again. If the file is the PDF reader (`docling_parse`), Verity uses a backup reader by itself until the block clears. If it keeps happening, run `.\.venv\Scripts\python.exe -m scripts.check_env` to see which file. |
+| "An Application Control policy has blocked this file" | Windows Smart App Control could not confirm a file. Wait a minute and try again. If the file is the PDF reader (`docling_parse`), Verity uses a backup reader by itself until the block clears. If it is PyTorch (`torch`), questions still work with a backup copy of the search model, but new PDFs cannot be added until the block clears and Verity is restarted. If it keeps happening, run `.\.venv\Scripts\python.exe -m scripts.check_env` to see which file. |
 | "Something went wrong (reference …)" | Search for the reference in `C:\verity-data\logs\verity.jsonl`. |
 | You forgot your password | Choose **Forgot password?** and use your recovery code. If you lost that too, run `.\.venv\Scripts\python.exe -m scripts.reset_password YOUR-USERNAME` on this computer. |
 | A PDF says "Failed" | The reason is shown beside it. Password-protected and damaged files cannot be read. |
