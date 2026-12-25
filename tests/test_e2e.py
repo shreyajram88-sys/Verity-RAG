@@ -29,6 +29,7 @@ from src.api import worker
 from src.api.app import create_app
 from src.api.jobs import JobStore
 from src.config import PROJECT_ROOT, Settings, get_settings
+from src.retriever.encoders import torch_blocked
 from tests.test_api import PASSWORD, FakeAnswerer, join, pdf_bytes
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -38,6 +39,9 @@ HOSTILE = '<img src=x onerror="window.pwned=1">'
 
 @pytest.fixture(scope="module")
 def browser():
+    # As the real app does before it opens: while Windows blocks PyTorch, the first try to load
+    # it holds up the whole program for half a minute.
+    torch_blocked()
     with playwright.sync_playwright() as driver:
         try:
             edge = driver.chromium.launch(channel="msedge")

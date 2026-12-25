@@ -41,6 +41,7 @@ from src.api.library import EVERYONE, Library, answerer_for
 from src.api.logs import event, request_id
 from src.api.timing import collect
 from src.config import LOCAL_HOSTS, PROJECT_ROOT, Settings, get_settings
+from src.ingestion.backup_torch import reader_environment
 
 log = logging.getLogger("verity.api")
 CHAT_TIMEOUT = 240
@@ -215,13 +216,14 @@ async def _index_parsed(store: JobStore, engine: Engine, poll_seconds: float) ->
             store.update(job.document_id, status="failed", error="indexing failed")
 
 
-async def _keep_worker_alive(state) -> None:
+async def _keep_worker_alive(state, settings: Settings) -> None:
     while True:
         if state.worker is None or state.worker.poll() is not None:
             if state.worker is not None:
                 log.warning("worker stopped (code %s); restarting", state.worker.returncode)
             state.worker = subprocess.Popen(
-                [sys.executable, "-m", "src.api.worker", str(os.getpid())], cwd=PROJECT_ROOT)
+                [sys.executable, "-m", "src.api.worker", str(os.getpid())], cwd=PROJECT_ROOT,
+                env=await asyncio.to_thread(reader_environment, settings))
         await asyncio.sleep(3)
 
 
@@ -327,7 +329,7 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         settle_older_data()
         tasks = [asyncio.create_task(_index_parsed(store, state.engine, poll_seconds))]
         if start_worker:
-            tasks.append(asyncio.create_task(_keep_worker_alive(state)))
+            tasks.append(asyncio.create_task(_keep_worker_alive(state, settings)))
         yield
         for task in tasks:
             task.cancel()

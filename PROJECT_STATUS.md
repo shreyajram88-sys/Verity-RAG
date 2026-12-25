@@ -429,3 +429,11 @@ A figure counts only if its value, row, column and unit all match the printed pa
 - Asked about US private AI investment, the app gave only "This figure represents nearly $163.6 billion…". The model had written the $285.9 billion sentence first, but the fact check removed it.
 - Fixed: "U.S." and "U.K." are recognised as the countries, and no longer end a sentence; "23.1 times greater than China's" is about the subject, not China; a sentence such as "This figure…" is removed with the one it refers to.
 - Old and new rules on the same 158 saved drafts: only the two answers meant to change did. The 148 test questions stay at 107 of 115 answered, 84 of 94 figure questions right and 33 of 33 declined.
+
+## Adding PDFs while PyTorch is blocked (25 December 2026)
+
+- Windows allows the official PyTorch build without graphics card support, though not torchvision's compiled file, which reading PDFs does not need. It is kept in `C:\verity-data\torch-cpu`; `.venv` is unchanged and Windows protection is untouched.
+- While the usual PyTorch is blocked, `src/ingestion/backup_torch.py` starts only the PDF reading process with it. The usual one is tried again at each start of the app.
+- SIPRI report: 12 pages in 47 seconds, 338 of the 340 table figures the graphics card version gave with the same backup reader. Infosys: 6 to 9 seconds a page, so the whole report would take about 40 to 60 minutes (estimated, not run).
+- A new PDF was added through the page on a private copy: ready in 18 seconds, two questions right and one correctly declined.
+- The 9 PDF-reading tests that the block made fail pass when run with this version. This replaces the note above that new PDFs cannot be read.

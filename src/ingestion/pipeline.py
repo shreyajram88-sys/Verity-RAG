@@ -17,6 +17,7 @@ from pathlib import Path
 import pymupdf
 
 from src.config import get_settings
+from src.ingestion.backup_torch import allow_plain_torchvision
 from src.ingestion.chunking import pack
 from src.ingestion.tables import (extract_cells, percentages_above, period_of, settle_header,
                                   table_chunks)
@@ -428,6 +429,7 @@ def ingest(path: Path, out_root: Path, batch_size: int = 10, max_pages: int = 10
         pdf.close()
         raise IngestError("Windows is blocking a file Verity needs to read new PDFs. Please "
                           "restart Verity later and add this PDF again")
+    allow_plain_torchvision()
     document_id = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
     folder = Path(out_root) / f"{document_id}-v{PIPELINE_VERSION}"
     (folder / "batches").mkdir(parents=True, exist_ok=True)
