@@ -40,7 +40,7 @@ class Settings(BaseSettings):
 
     # The secure link other devices use, such as https://laptop.name.ts.net. Empty: none.
     public_url: str = ""
-    api_port: int = Field(default=8000, ge=1, le=65535)
+    api_port: int = Field(default=8010, ge=1, le=65535)
     max_upload_mb: int = Field(default=100, ge=1)
     max_pages: int = Field(default=1000, ge=1)
     max_queued: int = Field(default=5, ge=1)

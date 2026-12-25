@@ -26,7 +26,7 @@ Everything runs on one computer: no paid services, and no internet once it is se
 
 **Install it as an app** (optional): in Edge or Chrome on this computer, click **Install app** at the top of the page. It opens in its own window, but Verity still has to be started first with the command above.
 
-**Stop it** by pressing Ctrl+C in that window. The address is <http://127.0.0.1:8000>.
+**Stop it** by pressing Ctrl+C in that window. The address is <http://127.0.0.1:8010>.
 
 **Accounts.** The first time, create an account; it takes a username and a password. **Create yours before anyone else does:** the first account receives the chats already in the app and is the only one that can delete shared PDFs. Keep the recovery code you are shown, because there is no email to reset a password.
 
@@ -48,7 +48,7 @@ Verity stays on this computer; a free program, [Tailscale](https://tailscale.com
 3. Create the link. The first time, it shows a page where you approve it:
 
    ```powershell
-   tailscale funnel --bg 8000
+   tailscale funnel --bg 8010
    ```
 
 4. It prints an address like `https://laptop.name.ts.net`. Put it in a file named `.env` in this folder, then restart Verity:

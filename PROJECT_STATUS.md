@@ -234,7 +234,7 @@ Added: figures and changes computed from other tables (retrieved pages first; el
 
 ## Phase 5 — API and worker (21 December 2026): built; exit criteria met
 
-Code: `src/api/` (app, jobs, worker). Run with `python -m src.api` (127.0.0.1:8000).
+Code: `src/api/` (app, jobs, worker). Run with `python -m src.api` (127.0.0.1:8010).
 
 - The worker process only parses; the API process is the only one that writes the embedded index, on one engine thread.
 - Job states: queued, parsing, parsed, indexing, ready, failed. Three attempts; an unreadable file is not retried.
