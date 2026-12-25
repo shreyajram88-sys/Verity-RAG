@@ -13,8 +13,13 @@ from src.eval.metrics import numbers_in
 
 _CITATION = re.compile(r"\[\s*([EF]\d+(?:\s*,\s*[EF]\d+)*)\s*\]")
 # A sentence ends at punctuation, plus any citations that trail it.
-_BOUNDARY = re.compile(r"(?<=[.!?])(?:\s*\[[^\]]*\])*\s+(?=[A-Z₹\"'(-])|\n+")
+_BOUNDARY = re.compile(r"(?<=[.!?])(?<!U\.[SK]\.)(?:\s*\[[^\]]*\])*\s+(?=[A-Z₹\"'(-])|\n+")
 
+# "This figure", "it": about the sentence before, unlike "this report" or "this year".
+_POINTS_BACK = re.compile(
+    r"(?:(?:however|conversely|additionally|moreover|furthermore|meanwhile|also),?\s+)?"
+    r"(?:it|its|they|their|this|that|these|those|such|the (?:former|latter|same))\b"
+    r"(?!\s+(?:annual\s+)?(?:report|document|year|index|company|group)\b)", re.IGNORECASE)
 
 _MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|"
            "December")
@@ -199,7 +204,11 @@ def check_sentences(draft: str, question: str, evidence: list[Evidence]) -> list
     asked = numbers_in(question)
     everywhere = asked.union(*(numbers_in(item.text) for item in evidence))
     accepted = []
+    removed = False  # was the sentence before this one?
     for sentence in split_sentences(draft):
+        orphan, removed = removed and bool(_POINTS_BACK.match(sentence)), True
+        if orphan:
+            continue
         labels = tuple(label.strip() for group in _CITATION.findall(sentence)
                        for label in group.split(","))
         if not labels or any(label not in sources for label in labels):
@@ -223,4 +232,5 @@ def check_sentences(draft: str, question: str, evidence: list[Evidence]) -> list
                             [sources[label].text for label in labels], [e.text for e in evidence])
                 and _basis_agrees(sentence, labels, sources, asked)):
             accepted.append(Sentence(sentence, labels))
+            removed = False
     return accepted

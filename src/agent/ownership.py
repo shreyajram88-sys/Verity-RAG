@@ -42,8 +42,8 @@ _COMMON = frozenset("""a all an and as at before after by for from in is it its 
 _OPENERS = frozenset("""however while whereas although despite these those there they that here when where
     since during between among compared following according additionally further moreover also both each
     such some many most more less one two three four five what how because if no not but global""".split())
-_USA = re.compile(r"\b(?:the\s+)?(?:United States(?: of America)?|U\.S\.A?\.?|USA?|America)\b(?!n)")
-_UK = re.compile(r"\b(?:the\s+)?(?:United Kingdom|U\.K\.|UK|Britain)\b")
+_USA = re.compile(r"\b(?:the\s+)?(?:(?:United States(?: of America)?|USA?|America)\b(?!n)|U\.S\.(?:A\.?)?)")
+_UK = re.compile(r"\b(?:the\s+)?(?:(?:United Kingdom|UK|Britain)\b|U\.K\.)")
 _OURS = re.compile(r"\b(?:we|our|us|company|company's|group|group's)\b", re.IGNORECASE)
 _WHOLE = re.compile(r"\b(?:total|overall|whole|entire|(?:company|group)-wide)\b", re.IGNORECASE)
 
@@ -67,6 +67,7 @@ _SHARES_OF = (("gdp", re.compile(r"\bGDP\b|gross domestic product|\bburden\b", r
               ("revenue", re.compile(r"\bof\s+(?:[\w'’]+\s+){0,2}revenues?\b", re.IGNORECASE)))
 _SHARE = re.compile(r"\b(?:shares?|percentages?|proportion|portion|burden|account(?:s|ed|ing)?|represent\w*|GDP)\b|"
                     r"(?:%|per\s?cent)\s+of\b", re.IGNORECASE)
+_TIMES = re.compile(r"\s*times\b", re.IGNORECASE)
 _CHANGED_BY = re.compile(r"\bby\s+(?:about\s+|around\s+|approximately\s+)?$", re.IGNORECASE)
 _CHANGE_NEXT = re.compile(r"\s*\)?\s*(?:%|per\s?cent)?\s*(?:year-on-year\s+)?"
                           rf"(?:{_UP}|{_DOWN}|growth)\b", re.IGNORECASE)
@@ -238,6 +239,8 @@ def _described(text: str) -> list[tuple[Figure, tuple[str, ...]]]:
             scope = text
         if listed:
             clause = scope = listed[n]
+        elif _TIMES.match(text[end:]):  # "the US received 285.9, 23.1 times more than China": the US's
+            clause = scope = text
         later = [s[1] for s in spots[n + 1:] if s[3] or not change]
         after = text[end:min([right, *later])]
         about, since = _when(after)
@@ -333,7 +336,7 @@ def figures_in(source: str) -> list[Figure]:
                 rows.append(cells)
             continue
         before: frozenset[str] = frozenset()
-        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z₹])", line):
+        for sentence in re.split(r"(?<=[.!?])(?<!U\.[SK]\.)\s+(?=[A-Z₹])", line):
             for figure, (_, scope, _) in _described(sentence):
                 # "The 24 per cent increase": of whatever the sentence before was about.
                 # "Our revenue, helped by Topaz": the company's, whatever else is named.

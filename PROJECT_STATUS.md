@@ -423,3 +423,9 @@ A figure counts only if its value, row, column and unit all match the printed pa
 - Starting takes about 40 seconds longer while the block lasts. PyTorch is tried again at each start.
 - New PDFs cannot be read without PyTorch. They are refused at once, with the reason.
 - While the block lasts, 9 PDF-reading tests fail, as do the tests in `test_environment.py` that load PyTorch.
+
+## Answers that started halfway (25 December 2026)
+
+- Asked about US private AI investment, the app gave only "This figure represents nearly $163.6 billion…". The model had written the $285.9 billion sentence first, but the fact check removed it.
+- Fixed: "U.S." and "U.K." are recognised as the countries, and no longer end a sentence; "23.1 times greater than China's" is about the subject, not China; a sentence such as "This figure…" is removed with the one it refers to.
+- Old and new rules on the same 158 saved drafts: only the two answers meant to change did. The 148 test questions stay at 107 of 115 answered, 84 of 94 figure questions right and 33 of 33 declined.

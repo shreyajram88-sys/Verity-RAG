@@ -5,6 +5,7 @@ import logging
 import os
 import socket
 import sqlite3
+import sys
 import threading
 import time
 import zipfile
@@ -237,6 +238,8 @@ def test_backup_waits_until_the_app_is_closed(filled, tmp_path):
 @pytest.fixture
 def ollama(monkeypatch):
     """Stands in for Ollama: its installed models, or None when it is not running."""
+    if sys.modules.get("torch", True) is None:  # blocked by Windows, as an earlier test found
+        monkeypatch.delitem(sys.modules, "torch")
     state = {"models": ["qwen3.5:4b"]}
     monkeypatch.setattr(start, "installed_models", lambda settings: state["models"])
     monkeypatch.setattr(start, "start_ollama", lambda settings: None)
