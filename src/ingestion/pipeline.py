@@ -21,12 +21,12 @@ from src.ingestion.backup_torch import allow_plain_torchvision
 from src.ingestion.chunking import pack
 from src.ingestion.tables import (extract_cells, percentages_above, period_of, settle_header,
                                   table_chunks)
-from src.ingestion.text import CAPTION, MONEY, caption_unit, clean, find_unit, tidy
+from src.ingestion.text import CAPTION, MONEY, caption_unit, clean, find_unit, respaced, tidy
 from src.retriever.encoders import torch_blocked
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = 10
+PIPELINE_VERSION = 11
 MAX_TOKENS = 480  # the embedding model reads 512
 MAX_BYTES = 100 * 1024 * 1024
 MIN_COVERAGE = 0.6  # below this share of page words, keep the raw text layer too
@@ -400,6 +400,10 @@ def _process(path: Path, pdf, infos: list[dict], outline: dict, document_id: str
         if backup:
             _tidy_document(document)
         items = _items_by_page(document)
+        for info in infos if backup else ():
+            for item in items.get(info["page"], []):
+                if getattr(item, "text", None):
+                    item.text = respaced(item.text, tidy(info["text"]))
         results = [_build_page(info, items.get(info["page"], []), document, pdf[info["page"] - 1],
                                outline[info["page"]], document_id, folder) for info in infos]
         if backup:

@@ -9,7 +9,7 @@ import pytest
 
 from src.ingestion import pipeline
 from src.ingestion.pipeline import ingest
-from src.ingestion.text import tidy
+from src.ingestion.text import respaced, tidy
 
 
 @pytest.fixture
@@ -102,3 +102,27 @@ def test_numbers_printed_close_together_stay_apart(tmp_path, turned):
     for word in found.word_cells:  # on the same line of the page
         box = word.rect.to_bounding_box()
         assert box.t - 3 < (line.t + line.b) / 2 < box.b + 3 and line.l - 2 < box.l < line.r
+
+
+PRINTED = ("Using w = 1/d, their weights are 1.00, 0.50, and\n0.25 respectively. The total weighted vote for "
+           "Class A is 1.50, while Class B receives 0.25. Standard k-NN vs Weighted k-NN")
+
+
+@pytest.mark.parametrize("read, wanted", [
+    ("their weights are 1 . 00, 0 . 50, and 0 . 25 respectively .",
+     "their weights are 1.00, 0.50, and 0.25 respectively."),
+    ("vote for Class A is 1 . 50, w hile Class B receives 0 . 25 .",
+     "vote for Class A is 1.50, while Class B receives 0.25."),
+    ("Standard k - NN vs Weighted k-NN", "Standard k-NN vs Weighted k-NN"),
+    ("Something this page does not say at all . 5", "Something this page does not say at all . 5"),
+    # One character read differently must not spoil the rest.
+    ("• Using w = 1/d, their weights are 1 . 00, 0 . 50, and 0 . 25 respectively . The total weighted vote for "
+     "Class A is 1 . 50, w hile", None),
+])
+def test_spaces_are_taken_from_the_page_itself(read, wanted):
+    fixed = respaced(read, PRINTED)
+    if wanted is None:
+        assert "1.50" in fixed and "0.50" in fixed and fixed.startswith("•")
+        assert "".join(fixed.split()) == "".join(read.split())
+    else:
+        assert fixed == wanted

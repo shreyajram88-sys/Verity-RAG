@@ -39,6 +39,40 @@ def tidy(text: str) -> str:
     return re.sub(r"(?<=\w)\s+,(?=\s)", ",", text)
 
 
+_GAP = re.compile("[\\s\u200b\ufeff]+")
+
+
+def respaced(text: str, page: str) -> str:
+    """Drop the spaces that the backup reader puts inside words and numbers, as in "1 . 50".
+
+    `page` is the PDF's own text. A space goes only where the page prints the same characters
+    without one; text that is not found there is left as it is.
+    """
+    packed, joined = "", []  # the page without spaces; does each character follow the last directly?
+    for part in _GAP.split(page):
+        joined += [False] * bool(part) + [True] * (len(part) - 1)
+        packed += part
+
+    def fix(words: list[str]) -> str:
+        wanted = "".join(words)
+        at = packed.find(wanted) if len(wanted) >= 8 else -1
+        if at >= 0:
+            fixed = ""
+            for word in words:
+                fixed += ("" if not fixed or joined[at] else " ") + word
+                at += len(word)
+            return fixed
+        # Something in it was read differently: try each half, cut between two whole words.
+        cuts = [n for n in range(3, len(words) - 2)
+                if all(len(w) > 1 and w.isalpha() for w in words[n - 1:n + 1])]
+        if not cuts:
+            return " ".join(words)
+        cut = min(cuts, key=lambda n: abs(n - len(words) / 2))
+        return f"{fix(words[:cut])} {fix(words[cut:])}"
+
+    return fix([word for word in _GAP.split(text) if word])
+
+
 _PHYSICAL = re.compile(
     r"\(\s*in\s+(kilolitres|metric tonnes|tonnes|MWh|MWp|GJ|tCO2e)\s*\)", re.IGNORECASE)
 
