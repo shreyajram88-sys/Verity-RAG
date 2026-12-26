@@ -23,6 +23,7 @@ from src.config import Settings, get_settings
 
 _PACKAGES = ("torch", "docling", "sentence_transformers", "fastembed", "qdrant_client", "rapidocr",
              "onnxruntime", "fastapi", "uvicorn", "multipart", "pymupdf", "psutil")
+_ollama: subprocess.Popen | None = None  # the Ollama this program started, if it did
 
 
 def already_running(url: str) -> bool:
@@ -47,19 +48,71 @@ def installed_models(settings: Settings) -> list[str] | None:
 
 
 def start_ollama(settings: Settings, wait: float = 30) -> list[str] | None:
+    global _ollama
     program = shutil.which("ollama")
     if not program:
         return None
-    print("Starting Ollama…")
-    subprocess.Popen([program, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     env={**os.environ, "OLLAMA_NO_CLOUD": "1"},
-                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if _ollama is None or _ollama.poll() is not None:
+        print("Starting Ollama…")
+        _ollama = subprocess.Popen(
+            [program, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env={**os.environ, "OLLAMA_NO_CLOUD": "1"},
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     end = time.time() + wait
     while time.time() < end:
         if (models := installed_models(settings)) is not None:
             return models
         time.sleep(0.5)
     return None
+
+
+def graphics_memory(settings: Settings) -> int | None:
+    """Load the language model and tell how much of it is on the graphics card, in bytes."""
+    model = settings.llm_model
+    try:
+        httpx.post(f"{settings.ollama_url}/api/generate", timeout=180, json={
+            "model": model, "options": {"num_ctx": settings.llm_num_ctx}}).raise_for_status()
+        loaded = httpx.get(f"{settings.ollama_url}/api/ps", timeout=5).json()["models"]
+        return next((m["size_vram"] for m in loaded if m["name"] in (model, f"{model}:latest")), None)
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None
+
+
+def unload_model(settings: Settings) -> None:
+    try:
+        httpx.post(f"{settings.ollama_url}/api/generate", timeout=30,
+                   json={"model": settings.llm_model, "keep_alive": 0})
+    except httpx.HTTPError:
+        pass
+
+
+def use_graphics_card(settings: Settings, tries: int = 6) -> bool:
+    """Restart Ollama if it missed the graphics card, which makes answers about ten times slower.
+
+    It looks for the card only when it starts, and misses it if it is being updated just then.
+    """
+    if shutil.which("nvidia-smi") is None:
+        return False
+    for attempt in range(tries + 1):
+        memory = graphics_memory(settings)
+        if memory is None or memory > 0:
+            return bool(memory)
+        if _ollama is None or _ollama.poll() is not None:
+            break
+        if attempt == tries:
+            break
+        if attempt:
+            time.sleep(60)  # an update takes a few minutes; until then it still answers, slowly
+        print("Ollama did not find the graphics card. Restarting it…")
+        unload_model(settings)
+        _ollama.terminate()
+        _ollama.wait(timeout=30)
+        time.sleep(3)
+        if installed_models(settings) is None:  # Ollama's own app may have started it already
+            start_ollama(settings, wait=120)
+    print("Ollama is not using the graphics card, so answers will be slow. Close Ollama from its "
+          "icon near the clock, then open it again.")
+    return False
 
 
 def problem(settings: Settings) -> str | None:
@@ -117,6 +170,7 @@ def main(arguments: list[str]) -> int:
         print("Keep this window open: closing it stops Verity and the public link.")
     else:
         threading.Thread(target=_open_when_ready, args=(url,), daemon=True).start()
+    threading.Thread(target=use_graphics_card, args=(settings,), daemon=True).start()
     serve()
     return 0
 

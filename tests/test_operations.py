@@ -288,6 +288,7 @@ def started(monkeypatch):
     done = []
     monkeypatch.setattr(start, "serve", lambda: done.append("serve"))
     monkeypatch.setattr(start, "missing_models", lambda settings: [])
+    monkeypatch.setattr(start, "use_graphics_card", lambda settings: True)
     monkeypatch.setattr(start, "already_running", lambda url: False)
     monkeypatch.setattr(start.webbrowser, "open", lambda url: done.append("browser"))
     monkeypatch.setattr(start, "_open_when_ready", lambda url: done.append("browser"))
@@ -339,3 +340,61 @@ def test_starting_with_windows_can_be_turned_on_and_off(tmp_path):
     assert autostart.turn_on(folder) == made  # a second time changes nothing
     assert autostart.turn_off(folder) and not autostart.turn_off(folder)
     assert [p.name for p in folder.iterdir()] == ["Other app.lnk"]
+
+
+class FakeOllama:
+    """The Ollama program: `memory` is what it reports using of the graphics card, start by start."""
+
+    def __init__(self, monkeypatch, memory: list[int | None], ours: bool = True):
+        self.memory, self.events = memory, []
+        monkeypatch.setattr(start.shutil, "which", lambda name: name)
+        monkeypatch.setattr(start, "_ollama", self if ours else None)
+        monkeypatch.setattr(start, "graphics_memory", lambda settings: self.memory[0])
+        monkeypatch.setattr(start, "unload_model", lambda settings: self.events.append("unload"))
+        monkeypatch.setattr(start, "installed_models", lambda settings: None)
+        monkeypatch.setattr(start, "start_ollama", self.start)
+        monkeypatch.setattr(start.time, "sleep", lambda seconds: self.events.append(seconds))
+
+    def start(self, settings, wait=30):
+        self.events.append("start")
+        self.memory.pop(0)
+        return ["qwen3.5:4b"]
+
+    def poll(self):
+        return None
+
+    def terminate(self):
+        self.events.append("stop")
+
+    def wait(self, timeout=None):
+        return 0
+
+
+def test_ollama_is_left_alone_when_it_uses_the_graphics_card(monkeypatch):
+    ollama = FakeOllama(monkeypatch, [3_000_000_000])
+    assert start.use_graphics_card(Settings(_env_file=None)) and ollama.events == []
+
+
+def test_ollama_started_during_its_own_update_is_restarted_until_it_finds_the_card(monkeypatch):
+    ollama = FakeOllama(monkeypatch, [0, 0, 3_000_000_000])
+    assert start.use_graphics_card(Settings(_env_file=None))
+    assert [e for e in ollama.events if isinstance(e, str)] == ["unload", "stop", "start"] * 2
+    assert any(e == 60 for e in ollama.events)  # the update needs time to finish
+
+
+def test_an_ollama_that_verity_did_not_start_is_never_stopped(monkeypatch, capsys):
+    ollama = FakeOllama(monkeypatch, [0], ours=False)
+    assert not start.use_graphics_card(Settings(_env_file=None))
+    assert ollama.events == [] and "slow" in capsys.readouterr().out
+
+
+def test_a_computer_without_a_graphics_card_is_not_checked(monkeypatch):
+    ollama = FakeOllama(monkeypatch, [0])
+    monkeypatch.setattr(start.shutil, "which", lambda name: None)
+    assert not start.use_graphics_card(Settings(_env_file=None)) and ollama.events == []
+
+
+def test_ollama_is_not_restarted_for_ever(monkeypatch):
+    ollama = FakeOllama(monkeypatch, [0] * 50)
+    assert not start.use_graphics_card(Settings(_env_file=None))
+    assert ollama.events.count("stop") <= 6
