@@ -279,7 +279,8 @@ def _in_table(headings: list[str], rows: list[list[str]]) -> Iterable[Figure]:
         return bool(_WHOLE.search(label)) and not _label_words(label)
 
     columns = sorted({y for h in headings for y in _YEAR.findall(h)})
-    named = frozenset(map(_label_words, headings)) - {frozenset()}
+    # The first heading, such as "Student", says what the rows are: no figure stands under it.
+    named = frozenset(map(_label_words, headings[1:])) - {frozenset()}
     total_row = any(is_total(_row_label(r)) for r in rows)
     total_column = any(map(is_total, headings))
     for cells in rows:

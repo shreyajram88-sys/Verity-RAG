@@ -15,6 +15,10 @@ _CITATION = re.compile(r"\[\s*([EF]\d+(?:\s*,\s*[EF]\d+)*)\s*\]")
 # A sentence ends at punctuation, plus any citations that trail it.
 _BOUNDARY = re.compile(r"(?<=[.!?])(?<!U\.[SK]\.)(?:\s*\[[^\]]*\])*\s+(?=[A-Z₹\"'(-])|\n+")
 
+# "According to source E1": the label is not a figure, and means nothing to the reader.
+_SOURCE_NAMED = re.compile(r",?\s*\b(?:according to|as (?:stated|shown|listed|given|reported) in|in|from|per)\s+"
+                           r"(?:the\s+)?sources?\s+[EF]\d+\b(?!\s*(?:,|and|or)\s*[EF]\d),?", re.IGNORECASE)
+
 # "This figure", "it": about the sentence before, unlike "this report" or "this year".
 _POINTS_BACK = re.compile(
     r"(?:(?:however|conversely|additionally|moreover|furthermore|meanwhile|also),?\s+)?"
@@ -90,7 +94,7 @@ def _without_periods(text: str) -> str:
 
 def claimed_figures(sentence: str) -> set[Decimal]:
     """The figures a sentence asserts, not the years and dates it is about."""
-    return numbers_in(_without_periods(sentence))
+    return numbers_in(_without_periods(_SOURCE_NAMED.sub(" ", sentence)))
 
 
 def _percent_changes(source: Evidence) -> set[Decimal]:
@@ -198,6 +202,31 @@ def _basis_agrees(sentence: str, labels: tuple[str, ...], sources: dict[str, Evi
     return bool(fitting) and all(_supported(n, figures) for n in claimed_figures(sentence))
 
 
+def _lettered_row_agrees(sentence: str, cited: list[Evidence]) -> bool:
+    """In a table with rows called A, B and C, B's figure must come from B's row."""
+    text = _CITATION.sub(" ", sentence)
+    named = set(re.findall(r"(?<=\w[ ,])\s?([A-HJ-Z])\b(?![.'’&/-]\w)", text))
+    named_as_row: set[str] = set()
+    rows: dict[str, set[Decimal]] = {}
+    elsewhere: set[Decimal] = set()
+    before = ""  # the first cell of the line above, which is what the rows are: "Student"
+    for line in (line for source in cited for line in source.text.splitlines()):
+        cells = [cell.strip() for cell in line.split(" | ")]
+        if len(cells) > 2 and re.fullmatch("[A-Z]", cells[0]):
+            if len(before) > 1:  # "Student D", though the table may have no D
+                named_as_row |= set(re.findall(rf"\b(?i:{re.escape(before)})\s+([A-Z])\b", text))
+            rows.setdefault(cells[0], set()).update(numbers_in(" | ".join(cells[1:])))
+        else:
+            elsewhere |= numbers_in(line)
+        before = cells[0]
+    named = named & set(rows) or named_as_row
+    if len(rows) < 2 or not named:
+        return True
+    own = elsewhere.union(*(rows.get(name, set()) for name in named))
+    others = set().union(*rows.values()) - own
+    return not claimed_figures(sentence) & others
+
+
 _WORD = re.compile(r"[^\W\d_]{3,}")
 _PLAIN = set("the and that this with for from has had have was were are its their which into been "
              "being also than but not report states stated says according".split())
@@ -250,6 +279,10 @@ def _checked(draft: str, question: str, evidence: list[Evidence]) -> list[Senten
     accepted = []
     removed = False  # was the sentence before this one?
     for sentence in split_sentences(draft):
+        if _SOURCE_NAMED.search(sentence):
+            sentence = _SOURCE_NAMED.sub(
+                lambda m: "," if m.start() and m[0][0] != "," and m[0][-1] == "," else "", sentence).strip()
+            sentence = sentence[:1].upper() + sentence[1:]
         orphan, removed = removed and bool(_POINTS_BACK.match(sentence)), True
         if orphan:
             continue
@@ -274,6 +307,7 @@ def _checked(draft: str, question: str, evidence: list[Evidence]) -> list[Senten
                 and _change_is_consistent(sentence, labels, sources)
                 and belongs(_CITATION.sub(" ", sentence), question,
                             [sources[label].text for label in labels], [e.text for e in evidence])
+                and _lettered_row_agrees(sentence, [sources[label] for label in labels])
                 and _basis_agrees(sentence, labels, sources, asked)):
             accepted.append(Sentence(sentence, labels))
             removed = False
