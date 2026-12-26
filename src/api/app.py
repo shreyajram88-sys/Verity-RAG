@@ -544,8 +544,9 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         return accounts.first() == user
 
     def may_add(user: User) -> bool:
-        """With a public link, only the owner: other people's files should not be kept here."""
-        return not public_host or is_first(user)
+        """With a public link, only the owner and accounts the owner chose on this computer
+        (scripts.allow_adding): other people's files should not be kept here."""
+        return not public_host or is_first(user) or accounts.can_add(user)
 
     def is_waiting(user: User) -> bool:
         since = app.state.waiting.get(user.id)

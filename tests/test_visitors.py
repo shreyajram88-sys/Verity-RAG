@@ -199,3 +199,17 @@ def test_visitors_are_not_told_where_files_are_kept(place):
 def test_the_privacy_note_can_be_read_without_an_account(place):
     page = place.visitor().get("/static/privacy.html")
     assert page.status_code == 200 and "owner" in page.text and "delete" in page.text.lower()
+
+
+def test_the_owner_can_let_another_account_add_pdfs(place):
+    friend, stranger = let_in(place, "friend"), let_in(place, "stranger")
+    accounts = Accounts(place.settings.data_dir / "accounts.db")
+    accounts.let_add(accounts.named("friend"), True)
+    assert friend.get("/account").json()["can_add"] is True
+    assert friend.get("/account").json()["owner"] is False
+    assert upload(friend, pdf_bytes()).status_code == 202
+    assert len(friend.get("/documents").json()) == len(stranger.get("/documents").json()) + 1
+    assert stranger.get("/account").json()["can_add"] is False
+    assert upload(stranger, pdf_bytes()).status_code == 403
+    accounts.let_add(accounts.named("friend"), False)
+    assert upload(friend, pdf_bytes()).status_code == 403

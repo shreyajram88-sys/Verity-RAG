@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS invites (code TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sign_ups (open INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS adders (user_id INTEGER PRIMARY KEY);
 """
 
 
@@ -149,6 +150,14 @@ class Accounts:
         found = self._run("SELECT id, name FROM users ORDER BY id LIMIT 1")
         return User(*found[0]) if found else None
 
+    def let_add(self, user: User, allowed: bool) -> None:
+        """Let another account add PDFs although there is a public link."""
+        self._run("INSERT OR IGNORE INTO adders VALUES (?)" if allowed
+                  else "DELETE FROM adders WHERE user_id = ?", (user.id,))
+
+    def can_add(self, user: User) -> bool:
+        return bool(self._run("SELECT 1 FROM adders WHERE user_id = ?", (user.id,)))
+
     def is_open(self) -> bool:
         """Whether anyone with the link may sign up, without an invite."""
         return self._run("SELECT open FROM sign_ups") == [(1,)]
@@ -233,6 +242,7 @@ class Accounts:
     def delete(self, user: User) -> None:
         with self._open() as db, db:
             db.execute("DELETE FROM sessions WHERE user_id = ?", (user.id,))
+            db.execute("DELETE FROM adders WHERE user_id = ?", (user.id,))
             db.execute("DELETE FROM users WHERE id = ?", (user.id,))
 
     def reset(self, user: User, new: str) -> str:

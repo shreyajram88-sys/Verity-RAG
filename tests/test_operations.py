@@ -16,7 +16,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from scripts import autostart, backup, start
+from scripts import allow_adding, autostart, backup, start
 from src.agent.answer import Answer
 from src.agent.verify import Evidence, Sentence
 from src.api.__main__ import missing_models, stay_offline
@@ -398,3 +398,15 @@ def test_ollama_is_not_restarted_for_ever(monkeypatch):
     ollama = FakeOllama(monkeypatch, [0] * 50)
     assert not start.use_graphics_card(Settings(_env_file=None))
     assert ollama.events.count("stop") <= 6
+
+
+def test_an_account_is_allowed_to_add_pdfs_from_this_computer(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(allow_adding, "get_settings", lambda: Settings(_env_file=None, data_dir=tmp_path))
+    accounts = Accounts(tmp_path / "accounts.db")
+    accounts.sign_up("Asha", PASSWORD)
+    second, _ = accounts.sign_up("Mina", PASSWORD)
+    assert allow_adding.main(["mina"]) == 0 and accounts.can_add(second)
+    assert allow_adding.main(["mina"]) == 0  # a second time changes nothing
+    assert allow_adding.main(["mina", "off"]) == 0 and not accounts.can_add(second)
+    assert allow_adding.main(["nobody"]) == 1 and allow_adding.main([]) == 2
+    assert "no longer" in capsys.readouterr().out
