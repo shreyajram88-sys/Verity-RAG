@@ -57,3 +57,49 @@ def test_a_sentence_that_stands_alone_stays_after_a_removed_one():
     assert kept(f"{WRONG} {ALONE}") == [ALONE]
     report = "This report puts investment in the United Kingdom at $5.9 billion [E1]."
     assert kept(f"{WRONG} {report}") == [report]
+
+
+RANKINGS = ("The U.S.-China AI model performance gap has effectively closed. U.S. and Chinese models "
+            "have traded places at the top of performance rankings multiple times since early 2025.")
+ARENA = ("The United States' substantial lead in 2023 shrank considerably by early 2025, and the "
+         "performance gap has remained narrow. As of March 2026, the top U.S. model led the top "
+         "Chinese model by 39 points (2.7%).")
+
+
+def pages(draft, *sources):
+    evidence = [Evidence(f"E{n}", page, None, text, document)
+                for n, (page, text, document) in enumerate(sources, 1)]
+    where = {item.label: item.page for item in evidence}
+    return [([where[label] for label in s.labels], s.text)
+            for s in check_sentences(draft, "What about the U.S. and China gap?", evidence)]
+
+
+def test_a_sentence_that_names_the_wrong_page_is_given_the_right_one():
+    draft = ("The U.S.-China AI model performance gap has effectively closed, with U.S. and Chinese "
+             "models trading places at the top of rankings multiple times since early 2025 [E1]. "
+             "As of March 2026, the top U.S. model leads the top Chinese model by 39 points [E1].")
+    found = pages(draft, (77, ARENA, "a"), (10, RANKINGS, "a"))
+    assert [page for page, _ in found] == [[10], [77]]
+    assert "[E2]" in found[0][1] and "[E1]" not in found[0][1]
+
+
+def test_a_right_page_is_kept_when_another_is_only_slightly_closer():
+    draft = "The performance gap has remained narrow [E1]."
+    near = "The performance gap has remained narrow since then."
+    assert [page for page, _ in pages(draft, (77, ARENA, "a"), (78, near, "a"))] == [[77]]
+
+
+def test_a_page_is_never_swapped_for_one_in_another_pdf_or_without_the_figures():
+    draft = "The top U.S. model led the top Chinese model by 39 points in rankings [E1]."
+    bare = "The top U.S. model led the top Chinese model by some points in rankings."
+    table = "Points: 39. Top model, U.S., Chinese."
+    assert [page for page, _ in pages(draft, (77, table, "a"), (10, bare, "a"))] == [[77]]
+    closed = "The performance gap between models has effectively closed at the top of rankings [E1]."
+    assert [page for page, _ in pages(closed, (77, ARENA, "a"), (10, RANKINGS, "b"))] == [[77]]
+
+
+def test_a_page_that_has_the_figure_is_kept_even_if_another_has_more_of_the_words():
+    draft = "The company paid 18,653 crore in dividends during the year ended March 31, 2026 [E1]."
+    table = "Dividends | 18,653"
+    prose = "Dividends of 18,653 crore: the company paid them during the year ended March 31, 2026."
+    assert [page for page, _ in pages(draft, (295, table, "a"), (323, prose, "a"))] == [[295]]

@@ -198,8 +198,52 @@ def _basis_agrees(sentence: str, labels: tuple[str, ...], sources: dict[str, Evi
     return bool(fitting) and all(_supported(n, figures) for n in claimed_figures(sentence))
 
 
+_WORD = re.compile(r"[^\W\d_]{3,}")
+_PLAIN = set("the and that this with for from has had have was were are its their which into been "
+             "being also than but not report states stated says according".split())
+
+
+def _words(text: str) -> set[str]:
+    """What a text is about: its words cut short, so that "closed" and "closes" are the same."""
+    return {word[:5] for word in _WORD.findall(_CITATION.sub(" ", text).lower())
+            if word not in _PLAIN}
+
+
+def _closer_source(sentence: str, label: str, evidence: list[Evidence]) -> Evidence | None:
+    """Another passage of the same PDF that says far more of a sentence than the one it names."""
+    said, cited = _words(sentence), next(item for item in evidence if item.label == label)
+    # Figures have already been found on the page named, which says more than words do.
+    if len(said) < 5 or not label.startswith("E") or claimed_figures(sentence):
+        return None
+
+    def share(item: Evidence) -> float:
+        return len(said & _words(item.text)) / len(said)
+
+    others = [item for item in evidence if item.label.startswith("E") and item.page != cited.page
+              and item.document_id == cited.document_id]
+    best = max(others, key=share, default=None)
+    if best and share(best) >= 0.75 and share(best) - share(cited) >= 0.25:
+        return best
+    return None
+
+
 def check_sentences(draft: str, question: str, evidence: list[Evidence]) -> list[Sentence]:
-    """Keep sentences whose citations all exist and whose figures all appear in them."""
+    """Keep sentences whose citations all exist and whose figures all appear in them.
+
+    A sentence that names the wrong page is given the right one, if it passes the same checks.
+    """
+    accepted = []
+    for sentence in _checked(draft, question, evidence):
+        if len(set(sentence.labels)) == 1:
+            label = sentence.labels[0]
+            if closer := _closer_source(sentence.text, label, evidence):
+                moved = _CITATION.sub(f"[{closer.label}]", sentence.text)
+                sentence = next(iter(_checked(moved, question, evidence)), sentence)
+        accepted.append(sentence)
+    return accepted
+
+
+def _checked(draft: str, question: str, evidence: list[Evidence]) -> list[Sentence]:
     sources = {item.label: item for item in evidence}
     asked = numbers_in(question)
     everywhere = asked.union(*(numbers_in(item.text) for item in evidence))
