@@ -24,7 +24,7 @@ Everything runs on one computer: no paid services, and no internet once it is se
 .\.venv\Scripts\python.exe -m scripts.start
 ```
 
-**Start it with Windows** (optional): this makes Verity start by itself, in a minimised window, whenever you log in. Closing that window stops it. Use `off` instead of `on` to undo it.
+**Start it with Windows** (optional): this makes Verity start by itself, without a window, whenever you log in, and start again if it ever stops. It is ready a minute or more after you log in. Use `off` instead of `on` to undo it.
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.autostart on
@@ -32,7 +32,7 @@ Everything runs on one computer: no paid services, and no internet once it is se
 
 **Install it as an app** (optional): in Edge or Chrome on this computer, click **Install app** at the top of the page. It opens in its own window, but Verity still has to be started first with the command above.
 
-**Stop it** by pressing Ctrl+C in that window. The address is <http://127.0.0.1:8010>.
+**Stop it** by pressing Ctrl+C in that window. If it runs without a window, open **Stop Verity RAG** from the Start menu; **Start Verity RAG** brings it back and opens the page. The address is <http://127.0.0.1:8010>.
 
 **Accounts.** The first time, create an account; it takes a username and a password. **Create yours before anyone else does:** the first account receives the chats already in the app and is the only one that can delete shared PDFs. Keep the recovery code you are shown, because there is no email to reset a password.
 
@@ -135,6 +135,7 @@ To add every PDF in `data\sample_documents` at once, shared with every account, 
 |---|---|
 | "Ollama is not running" | Open Ollama from the Start menu and start the app again. |
 | "An Application Control policy has blocked this file" | Windows Smart App Control could not confirm a file. Wait a minute and try again. If the file is the PDF reader (`docling_parse`), Verity uses a backup reader by itself until the block clears. If it is PyTorch (`torch`), questions still work with a backup copy of the search model, but new PDFs need the backup below. If it keeps happening, run `.\.venv\Scripts\python.exe -m scripts.check_env` to see which file. |
+| The link shows "HTTP ERROR 502" | Verity is not running yet. Wait a minute or two after logging in, then reload. If it stays, open **Start Verity RAG** from the Start menu; `C:\verity-data\logs\start.log` says what is wrong. |
 | "Something went wrong (reference …)" | Search for the reference in `C:\verity-data\logs\verity.jsonl`. |
 | You forgot your password | Choose **Forgot password?** and use your recovery code. If you lost that too, run `.\.venv\Scripts\python.exe -m scripts.reset_password YOUR-USERNAME` on this computer. |
 | Your second account has no **Add PDF** box | With a public link, only the first account can add PDFs. To let another one, run `.\.venv\Scripts\python.exe -m scripts.allow_adding ITS-USERNAME` on this computer. Add `off` at the end to undo it. |

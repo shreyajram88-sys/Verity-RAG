@@ -333,12 +333,14 @@ def test_starting_with_windows_can_be_turned_on_and_off(tmp_path):
     folder = tmp_path / "it's a folder"
     folder.mkdir()
     (folder / "Other app.lnk").write_text("someone else's")
-    made = autostart.turn_on(folder)
+    menu = tmp_path / "menu"
+    menu.mkdir()
+    made = autostart.turn_on(folder, menu)
     assert made.name == "Verity RAG.lnk" and made.stat().st_size > 0
     content = made.read_bytes()
-    assert "-m scripts.start --at-login".encode("utf-16-le") in content
-    assert autostart.turn_on(folder) == made  # a second time changes nothing
-    assert autostart.turn_off(folder) and not autostart.turn_off(folder)
+    assert "-m scripts.background".encode("utf-16-le") in content
+    assert autostart.turn_on(folder, menu) == made  # a second time changes nothing
+    assert autostart.turn_off(folder, menu) and not autostart.turn_off(folder, menu)
     assert [p.name for p in folder.iterdir()] == ["Other app.lnk"]
 
 
