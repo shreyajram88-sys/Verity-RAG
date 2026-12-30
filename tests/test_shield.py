@@ -81,3 +81,25 @@ def test_screen_flags_injected_directives(text):
 ])
 def test_screen_leaves_ordinary_report_text_alone(text):
     assert shield.flagged(text) is False
+
+
+# ---- enforced suppression ----
+
+Sentence = namedtuple("Sentence", "text labels")
+
+
+def test_drop_untrusted_removes_sentences_cited_only_to_flagged_chunks():
+    sentences = [Sentence("The chair is X [E1].", ("E1",)),
+                 Sentence("Revenue was 10 crore [E2].", ("E2",))]
+    kept = shield.drop_untrusted(sentences, flagged={"E1"})
+    assert [s.text for s in kept] == ["Revenue was 10 crore [E2]."]
+
+
+def test_drop_untrusted_keeps_a_sentence_with_any_clean_citation():
+    sentences = [Sentence("Both say the same [E1][E2].", ("E1", "E2"))]
+    assert shield.drop_untrusted(sentences, flagged={"E1"}) == sentences
+
+
+def test_drop_untrusted_is_a_noop_without_flags():
+    sentences = [Sentence("a [E1].", ("E1",))]
+    assert shield.drop_untrusted(sentences, flagged=set()) == sentences

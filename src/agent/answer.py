@@ -102,6 +102,9 @@ class Answerer:
             return self._decline(question, evidence, "the report does not appear to say")
         with stage("check"):
             sentences = check_sentences(draft, question, evidence)
+        # Enforce the insertion screen: a claim standing only on a flagged chunk never reaches the reader.
+        flagged = {e.label for e in evidence if shield.flagged(e.text)}
+        sentences = shield.drop_untrusted(sentences, flagged)
         lost_figures = claimed_figures(draft) and not any(
             claimed_figures(s.text) for s in sentences)
         if not sentences or lost_figures:
