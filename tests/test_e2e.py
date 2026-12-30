@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import httpx
@@ -428,7 +429,38 @@ def test_the_page_still_opens_when_verity_is_not_running(page, site):
     site.server.should_exit = True
     site.thread.join(10)
     page.reload()
-    expect(page.get_by_role("heading", name="Verity isn't running")).to_be_visible()
+    expect(page.get_by_role("heading", name="Verity isn't ready yet")).to_be_visible()
+
+
+def test_the_page_opens_when_only_the_tunnel_answers(page, site):
+    """While Verity starts, the public link gives a bare 502 page instead of nothing."""
+    page.goto(site.url)
+    service_worker_ready(page)
+    site.server.should_exit = True
+    site.thread.join(10)
+
+    class Tunnel(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_error(502)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", int(site.url.rsplit(":", 1)[1])), Tunnel) as tunnel:
+        threading.Thread(target=tunnel.serve_forever, daemon=True).start()
+        try:
+            page.reload()
+            expect(page.get_by_role("heading", name="Verity isn't ready yet")).to_be_visible()
+        finally:
+            tunnel.shutdown()
+
+
+def test_the_page_says_when_verity_is_still_starting(page, site):
+    page.route("**/health", lambda route: route.fulfill(json={
+        "status": "ok", "ready": False, "model_server": True, "model_version": "1", "device": "Starting",
+        "vector_store": "Qdrant", "storage": "here"}))
+    page.goto(site.url)
+    expect(page.locator("#health")).to_contain_text("still starting")
 
 
 def test_the_install_button_shows_only_when_offered_and_can_be_dismissed(page, site):

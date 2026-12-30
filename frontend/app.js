@@ -165,7 +165,8 @@ function showHealth(health) {
     line.textContent = "The server cannot be reached.";
     return;
   }
-  line.textContent = health.model_server
+  if (health.ready === false) line.textContent = "Verity is still starting. You can ask now; the answer comes when it's ready.";
+  else line.textContent = health.model_server
     ? `Local Engine${health.model_version ? ` • Ollama v${health.model_version}` : ""}`
     : "Ollama is not running, so questions cannot be answered.";
   byId("storage").textContent = health.storage;
@@ -455,6 +456,7 @@ async function ask(question) {
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
     if (!response.ok) throw new Error(await detail(response));
     for await (const [name, data] of serverEvents(response)) {
+      if (name === "starting") card.title.textContent = "Verity is still starting. Your answer will appear here by itself…";
       if (name === "abstain") Object.assign(result, { abstained: true, message: data.message });
       if (name === "sentence") result.sentences.push(data);
       if (name === "sources") {
@@ -844,8 +846,8 @@ async function start() {
     openApp();
   } catch {
     byId("account-screen").hidden = false;
-    byId("account-title").textContent = "Verity isn't running";
-    byId("account-intro").textContent = "Please start it on this computer. This page will open by itself.";
+    byId("account-title").textContent = "Verity isn't ready yet";
+    byId("account-intro").textContent = "It may still be starting, which can take a few minutes after the laptop is turned on. This page will open by itself.";
     for (const link of byId("account-links").children) link.hidden = true;
     setTimeout(start, 4000);
   }

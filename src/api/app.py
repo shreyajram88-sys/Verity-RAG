@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -45,6 +46,8 @@ from src.ingestion.backup_torch import reader_environment
 
 log = logging.getLogger("verity.api")
 CHAT_TIMEOUT = 240
+_QUICK_START = 1  # seconds; a slower start goes on while the page is already open
+_STILL_STARTING = 10  # seconds between telling a waiting question so
 _CHUNK = 1024 * 1024
 MAX_BODY = 64 * 1024  # of any request that is not a PDF
 FRONTEND = PROJECT_ROOT / "frontend"
@@ -201,6 +204,11 @@ class Engine:
             self.pool, lambda: task(self._get()))
 
 
+def _give_up() -> None:
+    """Stop the server as Ctrl+C does. scripts.background then starts it again."""
+    signal.raise_signal(signal.SIGINT)
+
+
 async def _index_parsed(store: JobStore, engine: Engine, poll_seconds: float) -> None:
     """Move documents the worker has parsed into the index."""
     while True:
@@ -321,15 +329,33 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
         state.changing = asyncio.Lock()  # one PDF is added or deleted at a time
         state.waiting, state.asked = {}, {}  # by account: since when, and the last hour's
         store.requeue_interrupted("indexing", "parsed")
-        # Documents indexed from the command line also belong in the list.
-        for document in await state.engine.run(lambda a: a.index.documents()):
-            if store.get(document["document_id"]) is None:
-                sample = settings.sample_documents_dir / document["name"]
-                store.create(document["document_id"], document["name"], sample, status="ready")
-        settle_older_data()
-        tasks = [asyncio.create_task(_index_parsed(store, state.engine, poll_seconds))]
-        if start_worker:
-            tasks.append(asyncio.create_task(_keep_worker_alive(state, settings)))
+        state.ready = asyncio.Event()
+        tasks = []
+
+        async def load() -> None:
+            """Just after a login this takes minutes, so the page is opened without waiting for it."""
+            try:
+                found = await state.engine.run(lambda a: a.index.documents())
+                # Documents indexed from the command line also belong in the list.
+                for document in found:
+                    if store.get(document["document_id"]) is None:
+                        sample = settings.sample_documents_dir / document["name"]
+                        store.create(document["document_id"], document["name"], sample,
+                                     status="ready")
+                settle_older_data()
+            except Exception:
+                log.exception("Verity could not load, so it stops")
+                _give_up()
+                return
+            tasks.append(asyncio.create_task(_index_parsed(store, state.engine, poll_seconds)))
+            if start_worker:
+                tasks.append(asyncio.create_task(_keep_worker_alive(state, settings)))
+            state.ready.set()
+            log.info("ready for questions")
+
+        loading = asyncio.create_task(load())
+        tasks.append(loading)
+        await asyncio.wait({loading}, timeout=_QUICK_START)
         yield
         for task in tasks:
             task.cancel()
@@ -589,10 +615,11 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
             model = False
         if request.state.user is None and from_outside(request):
             return {"status": "ok" if model else "degraded"}
-        worker = request.app.state.worker
+        worker, ready = request.app.state.worker, request.app.state.ready.is_set()
         found = {"status": "ok" if model else "degraded", "model_server": model,
                  "model_version": version, "model": settings.llm_model,
-                 "device": await asyncio.to_thread(_device),
+                 "ready": ready,
+                 "device": await asyncio.to_thread(_device) if ready else "Starting",
                  "vector_store": f"Qdrant ({settings.qdrant_mode})",
                  "worker_running": worker is not None and worker.poll() is None}
         if user := request.state.user:
@@ -737,6 +764,12 @@ def create_app(settings: Settings | None = None, answerer_factory=None,
 
         async def stream():
             try:
+                while not state.ready.is_set():
+                    yield _event("starting", {})
+                    try:
+                        await asyncio.wait_for(state.ready.wait(), _STILL_STARTING)
+                    except TimeoutError:
+                        pass
                 apology, first = plan(user, body)
                 names = visible(user)
                 result, waited, steps = (None, 0, {}) if apology else await asyncio.wait_for(

@@ -3,7 +3,7 @@
 // go straight to the server and are never stored.
 "use strict";
 
-const CACHE = "verity-shell-3";
+const CACHE = "verity-shell-4";
 const SHELL = ["/", "/static/app.js", "/static/style.css", "/static/logo.png",
   "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
@@ -26,6 +26,9 @@ async function fresh(request, path) {
       const copy = response.clone();
       const cache = await caches.open(CACHE);
       await cache.put(path, copy);
+    }
+    if (response.status >= 502 && response.status <= 504) {  // the link works, but Verity is not up
+      return await caches.match(path) || response;
     }
     return response;
   } catch (error) {
